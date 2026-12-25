@@ -206,9 +206,14 @@ sidebar. **Pop out** moves it to its own window.
 
 - Turn mods off and on with the switch in the **Enabled** column (next to
   **Uninstall**) instead of uninstalling them.
+- **Uninstall** also moves the settings, logs and generated files a mod left
+  in the game to the removed-files folder (see [What uninstall
+  removes](user-guide.md#what-uninstall-removes)).
 - Click **Check for updates** in **Installed mods** now and then (it also
   runs at start-up).
-- After a game update, open **Patch-note check** under **Installed
+- After a game update, CPMX2077 clears the files built for the old version
+  and lists the frameworks that need a new release (see [After a game
+  update](user-guide.md#after-a-game-update)). **Patch-note check** under **Installed
   mods** in the menu: it lists each mod's last update against the game
   patches, oldest first, and frameworks that need a newer release (see
   [Patch-note check](user-guide.md#patch-note-check)).

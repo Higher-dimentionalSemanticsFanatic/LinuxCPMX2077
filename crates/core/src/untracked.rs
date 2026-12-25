@@ -388,7 +388,7 @@ mod tests {
             warnings: vec![],
         };
         let game = db.game(db.upsert_game(&gi).unwrap()).unwrap();
-        let inst = Installer { db: &db, staging_root: data.path().join("staging"), backups_root: data.path().join("backups"), limits: Limits::default() };
+        let inst = Installer { db: &db, staging_root: data.path().join("staging"), backups_root: data.path().join("backups"), removed_root: data.path().join("removed"), limits: Limits::default() };
 
         let id = adopt(&inst, &game, "bin/x64/plugins/cyber_engine_tweaks/mods/Menu").unwrap();
         let m = db.get_mod(id).unwrap();
@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(f.mod_ids.len(), 2);
 
         // The File map counts them too once a mod is adopted.
-        let inst = Installer { db: &db, staging_root: data.path().join("staging"), backups_root: data.path().join("backups"), limits: Limits::default() };
+        let inst = Installer { db: &db, staging_root: data.path().join("staging"), backups_root: data.path().join("backups"), removed_root: data.path().join("removed"), limits: Limits::default() };
         adopt(&inst, &game, "archive/pc/mod/aaa.archive").unwrap();
         let tree = crate::file_tree::build(&db, &game, crate::file_tree::Group::Location).unwrap();
         let mut files = vec![&tree.root];

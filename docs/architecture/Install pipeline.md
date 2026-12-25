@@ -38,9 +38,9 @@ flowchart TD
     conf -- "yes, overwrite off" --> cerr([Error::Conflict<br/>prepared files kept for retry])
     conf -- "no / overwrite on" --> ins[insert mods row<br/>move files to staging/ID]
     ins --> dep[deploy: per file<br/>path + symlink checks,<br/>backup original game file,<br/>atomic copy, record SHA-256]
-    dep -- error --> rb([rollback: uninstall new mod,<br/>re-enable old version])
+    dep -- error --> rb([rollback: discard new mod,<br/>re-enable old version])
     dep -- ok --> idx[analysis::index_mod]
-    idx --> old[uninstall old version<br/>if replacing]
+    idx --> old[retire old version<br/>if replacing]
   end
 
   old --> report([InstallReport → toast:<br/>layout, files, overrides,<br/>backups, Skipped list])

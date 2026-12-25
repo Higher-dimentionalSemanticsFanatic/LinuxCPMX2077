@@ -30,13 +30,55 @@ flowchart TD
 
 | Action | Effect on game folder | Effect on library |
 |---|---|---|
-| **Disable** | status set to disabled first (so it no longer owns files), then `undeploy` | staged copy kept; changed files saved in `kept_files` with their hash |
+| **Disable** | status set to disabled first (so it no longer owns files), then `undeploy`; then `clear_generated` | staged copy kept; changed files saved in `kept_files` with their hash |
 | **Enable** | staged copies re-checked against recorded SHA-256 (refuses if missing/changed: "reinstall the mod"); files still in `kept_files` with an unchanged hash are left alone; conflicts checked as on install; then `deploy` | status enabled, `kept_files` cleared |
-| **Uninstall** | `undeploy` if enabled | `mods` row and `staging/MOD_ID` deleted; rows cascade. The `downloads` row and its archive are untouched, so `install_download` reinstalls it |
+| **Uninstall** | see below | `mods` row and `staging/MOD_ID` deleted; rows cascade. The `downloads` row and its archive are untouched, so `install_download` reinstalls it |
 | **Verify** | read-only | reports ok / missing / modified / overridden per file |
 
-Uninstall leaves files that changed after install in the game folder and
-then forgets them, because the mod row is deleted. See [[Known gaps]].
+## Uninstall
+
+`Installer::uninstall`. Nothing extra is deleted: it is moved to
+`removed-files/<date> <mod>/` (`cleanup::Bin`), and the command returns an
+`UninstallReport` (count, folder, files left).
+
+1. `own_folders_to_empty`: the mod's own folders, worked out before backups
+   are used up.
+2. `undeploy` (if enabled).
+3. `take_out_changed`: each changed file of the mod (`kept_files` for a
+   disabled one). Moved out if it is in a mod-only folder, or is a settings
+   file that replaced nothing; the backup, if any, is put back. Otherwise it
+   may be the game's own and is reported as left.
+4. Each own folder is emptied, runtime files included.
+5. `clear_generated`: files generated because of the mod.
+
+**Own folders** (`cleanup::own_paths`): only the mod that ships the marker
+owns the folder. CET mod (`init.lua`), RED4ext plugin (DLL), REDmod
+(`info.json`), radio station (`metadata.json`), Cyber Engine Tweaks itself
+(its folder without `mods/`), RED4ext itself (`red4ext/logs`,
+`red4ext/config.ini`). Skipped when another installed mod has files in it,
+when a different copy of the marker was there before the mod, or (disabled
+mod) when a marker is there that the mod didn't leave. Symlinks are not
+followed.
+
+**Generated files** (`cleanup::Generator`): Input Loader or RED4ext →
+`engine/config/platform/pc/input_loader.ini`, `r6/cache/inputContexts.xml`,
+`r6/cache/inputUserMappings.xml`; redscript or a REDmod mod →
+`r6/cache/modded`. Skipped while another enabled mod is the same generator
+(each REDmod mod counts on its own).
+
+## Game updates
+
+`note_game` (`src-tauri/src/main.rs`) calls
+`Db::upsert_game_noting_update`; on a new game version,
+`cleanup::after_game_update` moves the generated files above out and lists
+the installed frameworks. The UI shows **Game updated** once.
+
+For a removal made outside the app, `linux_setup` check `input-loader-stale`
+(all platforms) offers to move Input Loader's files out when
+`input_loader.ini` is present without RED4ext or the loader.
+
+Before uninstalling, the UI asks `needed_by` for the enabled mods that need
+the ones being removed.
 
 ## Adopting untracked mods
 

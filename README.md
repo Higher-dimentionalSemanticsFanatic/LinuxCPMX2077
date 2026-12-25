@@ -37,8 +37,11 @@ Get mods › GitHub lists it, and on Linux the Game panel sets the
 
 - **Installs mods properly**: FOMOD installers as an in-app wizard, REDmod,
   CET, RED4ext, redscript, ArchiveXL and TweakXL layouts, loose files. Never
-  overwrites another mod's files without asking, and uninstalling puts back
-  what was there before.
+  overwrites another mod's files without asking. Uninstalling puts back what
+  was there before and takes out the settings, logs and generated files the
+  mod left.
+- **Handles game updates**: clears caches built for the old version and lists
+  the frameworks that need a new release.
 - **Fixes the Linux side for you**: the Visual C++ runtime in the Proton
   prefix and the Steam launch options mods need, each with an Undo.
 - **Nexus Mods and GitHub in the app**: browse, download, verify and install,
@@ -105,6 +108,10 @@ Screenshots show sample data, with file locations blurred.
 - **Conflicts**: refuses to overwrite another mod's files unless you allow it;
   uninstalling the winner restores the loser's copy, and original game files
   are backed up and restored.
+- **Clean uninstall**: files a mod changed or created since install, and files
+  generated for it (Input Loader's merged button files, the compiled script
+  cache), are moved out of the game folder to a removed-files folder. The
+  confirmation lists the mods that need the one being removed.
 - **Switching versions**: installing another version of an installed mod
   (from an archive, the Downloads tab, Nexus or GitHub) replaces it in place:
   the old files come out, the new ones go in, and a disabled mod stays
@@ -152,7 +159,7 @@ Screenshots show sample data, with file locations blurred.
   ones. Installed conflicts also show as known problems in Netrunner.
 - **Patch-note check**: a section under Installed mods lists each mod's last
   update (Nexus page or newest release) against the official patch notes
-  (built in, 1.04 to 2.31): which game patches came out since, warnings for
+  (built in, 1.04 to 2.51): which game patches came out since, warnings for
   script mods older than Update 2.0's rework and outdated core frameworks,
   plus notes on features a patch added to the base game (metro, Radioport,
   transmog, AutoDrive, …) and mods no longer published on Nexus. Hints only.

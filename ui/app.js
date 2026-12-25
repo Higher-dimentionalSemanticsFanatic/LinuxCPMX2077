@@ -175,8 +175,22 @@ const gameVersionOf = (g) => g.install.exe_product_version || g.install.exe_file
 // The install list lives in Settings › Game installs; the sidebar shows a
 // picker only when there is more than one, and the way to add one while
 // none is found.
+// Said once, when a detected install's game version changed.
+function showGameUpdates(list) {
+  for (const { update: u, install } of list) {
+    if (!u) continue;
+    const version = u.to || "a new build";
+    const lines = [`${install.path}\nGame updated${u.from && u.from !== u.to ? ` from ${u.from}` : ""} to ${version}.`];
+    if (u.moved.length) lines.push(`Moved out of the game folder, built for the old version (rebuilt at the next launch):\n${u.moved.join("\n")}\nNow in ${u.moved_to}`);
+    if (u.errors.length) lines.push(`Not moved:\n${u.errors.join("\n")}`);
+    if (u.frameworks.length) lines.push(`${u.frameworks.join(", ")}: need a release made for ${version}. Run Check for updates under Installed mods before starting the game, or switch mods off with Enabled.`);
+    dialog.message(lines.join("\n\n"), { title: "Game updated", kind: "warning" });
+  }
+}
+
 async function detect() {
   games = await invoke("detect_games");
+  showGameUpdates(games);
   $("#game-select").replaceChildren(...games.map((g) =>
     el("option", { value: g.id }, `${g.install.store.toUpperCase()} · ${g.install.path}`)));
   $("#game-select-side").replaceChildren(...games.map((g) =>
@@ -208,6 +222,7 @@ async function refreshGame() {
   if (!currentGame) return;
   const id = currentGame.id;
   games = await invoke("detect_games");
+  showGameUpdates(games);
   const g = games.find((x) => x.id === id);
   if (!g || currentGame?.id !== id) return;
   currentGame = g;
@@ -341,7 +356,7 @@ async function loadSetup(offer = false) {
   setupChecks = checks;
   renderWarnings();
   window.loadLaunchExplain?.(); // a fix may have changed the launch options
-  const problems = checks.filter((c) => c.state === "problem" && c.fix);
+  const problems = checks.filter((c) => c.state === "problem" && c.fix && c.id !== "input-loader-stale");
   if (setupGameId !== id || !setupSeen) {
     setupGameId = id;
     setupSeen = new Set(problems.map((c) => c.id));
@@ -395,7 +410,7 @@ function renderChecklist() {
   const box = $("#setup-checklist");
   if (!currentGame) { box.classList.add("hidden"); return; }
   const fw = coreMissing();
-  const setupOpen = setupChecks.filter((c) => c.state === "problem" && c.fix);
+  const setupOpen = setupChecks.filter((c) => c.state === "problem" && c.fix && c.id !== "input-loader-stale");
   const steps = [
     { done: !fw.length, title: "Core frameworks",
       detail: fw.length ? `Missing: ${fw.map((f) => f.name).join(", ")}. Most mods require some of them.` : "CET, RED4ext, redscript, ArchiveXL, TweakXL and Codeware are in the game folder.",
@@ -530,6 +545,7 @@ $("#untracked-adopt-all").addEventListener("click", (e) => busy(e.target, async 
 }));
 
 invoke("stored_copies_dir").then((p) => { $("#stored-copy-path").textContent = p; }).catch(() => {});
+invoke("removed_files_dir").then((p) => { $("#removed-files-path").textContent = p; }).catch(() => {});
 
 function renderMods() {
   const sel = $("#mods-category");
@@ -725,15 +741,17 @@ $("#mods-bulk-uninstall").addEventListener("click", (e) => busy(e.target, async 
   if (!list.length) return;
   const kept = await keptDownloads(list);
   const withDl = list.filter((m) => kept.get(m.id)).length;
-  const ok = await dialog.ask(`Uninstall ${list.length} mod${list.length === 1 ? "" : "s"}?\n\n${nameList(list.map((m) => m.name))}\n\n`
-    + "Their files are removed and game files they replaced are restored. Files changed after install (settings) stay in the game.\n\n"
+  const ok = await dialog.ask(await neededWarning(list.map((m) => m.id))
+    + `Uninstall ${list.length} mod${list.length === 1 ? "" : "s"}?\n\n${nameList(list.map((m) => m.name))}\n\n`
+    + "Their files are removed and game files they replaced are restored. Settings, logs and other files made or changed in the game since install are moved to CPMX2077's removed-files folder.\n\n"
     + (withDl ? `Downloads kept for ${withDl} of ${list.length}: Downloads › Install reinstalls them.`
       : "None of their archives are in Downloads: reinstall with Install from archive… or download them again."),
   { title: "Uninstall mods", kind: "warning", okLabel: "Uninstall", cancelLabel: "Cancel" });
   if (!ok) return;
   // Newest install first, so files one mod overrode go back in order.
-  const failed = await eachMod([...list].sort((a, b) => b.id - a.id), (m) => invoke("uninstall_mod", { modId: m.id }));
-  bulkReport(`Uninstalled ${list.length - failed.length} of ${list.length}`, failed);
+  const reports = [];
+  const failed = await eachMod([...list].sort((a, b) => b.id - a.id), async (m) => reports.push(await invoke("uninstall_mod", { modId: m.id })));
+  bulkReport(`Uninstalled ${list.length - failed.length} of ${list.length}`, failed, leftoverLines(reports));
 }).finally(loadMods));
 
 $("#mods-bulk-clear").addEventListener("click", () => modSel.clear());
@@ -892,17 +910,37 @@ async function keptDownloads(mods) {
   return new Map(mods.map((m) => [m.id, bySha.get(m.archive_sha256)]));
 }
 
+// The warning for mods that stop working without the ones being removed.
+async function neededWarning(ids) {
+  const names = await invoke("needed_by", { gameId: currentGame.id, modIds: ids }).catch(() => []);
+  if (!names.length) return "";
+  return `Needed by ${names.length} enabled mod${names.length === 1 ? "" : "s"} not being removed; ${names.length === 1 ? "it stops" : "they stop"} working:\n${nameList(names, 8)}\n\n`;
+}
+
+// What an uninstall moved out of, or left in, the game folder.
+function leftoverLines(reports) {
+  const moved = reports.reduce((n, r) => n + r.moved, 0);
+  const left = reports.flatMap((r) => r.left);
+  const dirs = reports.map((r) => r.moved_to).filter(Boolean);
+  const lines = [];
+  if (moved) lines.push(`${moved} file${moved === 1 ? "" : "s"} made or changed since install moved to ${dirs.length === 1 ? dirs[0] : dirs[0].replace(/[\\/][^\\/]*$/, "")}`);
+  if (left.length) lines.push(`Left in the game (changed since install, may be the game's own): ${left.slice(0, 5).join(", ")}${left.length > 5 ? "…" : ""}`);
+  return lines;
+}
+
 async function uninstall(m) {
   const d = (await keptDownloads([m])).get(m.id);
   const kept = d ? `The download ${d.file_name} is kept: Downloads › Install reinstalls it.`
     : m.source === "adopted" ? "Adopted from the game folder: no archive exists, so the files can't be reinstalled from CPMX2077."
       : "No download of this archive in Downloads: reinstall with Install from archive… or download it again.";
-  const ok = await dialog.ask(`Uninstall “${m.name}”? Its files and stored copy are removed and any game files it replaced are restored. Files changed after install (settings) stay in the game.\n\n${kept}\n\n`
+  const ok = await dialog.ask(await neededWarning([m.id])
+    + `Uninstall “${m.name}”? Its files and stored copy are removed and any game files it replaced are restored. Settings, logs and other files made or changed in the game since install are moved to CPMX2077's removed-files folder.\n\n${kept}\n\n`
     + "To keep the mod installed but out of the game, switch Enabled off instead.",
   { title: "Uninstall mod", kind: "warning", okLabel: "Uninstall", cancelLabel: "Cancel" });
   if (!ok) return;
-  await invoke("uninstall_mod", { modId: m.id });
-  toast(d ? `Uninstalled ${m.name}. Download kept: Downloads › Install reinstalls it.` : `Uninstalled ${m.name}`);
+  const report = await invoke("uninstall_mod", { modId: m.id });
+  toast([d ? `Uninstalled ${m.name}. Download kept: Downloads › Install reinstalls it.` : `Uninstalled ${m.name}`,
+    ...leftoverLines([report])].join("\n"));
   loadMods();
 }
 

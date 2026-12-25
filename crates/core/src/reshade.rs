@@ -1045,7 +1045,7 @@ pub(crate) mod tests {
     }
 
     pub fn installer<'a>(db: &'a Db, root: &Path) -> Installer<'a> {
-        Installer { db, staging_root: root.join("staging"), backups_root: root.join("backups"), limits: Limits::default() }
+        Installer { db, staging_root: root.join("staging"), backups_root: root.join("backups"), removed_root: root.join("removed"), limits: Limits::default() }
     }
 
     #[test]

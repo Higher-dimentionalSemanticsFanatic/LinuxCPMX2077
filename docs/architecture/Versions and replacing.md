@@ -39,11 +39,16 @@ sequenceDiagram
   I->>I: disable(old) if it was enabled (its files leave the game)
   I->>I: finish(new) — conflicts no longer see the old files
   alt success
-    I->>I: uninstall(old) (deletes staging/OLD and the db rows)
+    I->>I: retire(old) (deletes staging/OLD and the db rows)
     I->>I: disable(new) if the old one was disabled
   else failure
     I->>I: enable(old, overwrite = true)
   end
 ```
+
+`retire` is not an uninstall: settings the old version left that the new one
+overwrote are moved to the removed-files folder (they were saved as
+"originals" by the new install), and so are changed files and own folders the
+new version doesn't use. Settings in folders the new version shares stay.
 
 The report's `replaced` ("Mod 1.2") shows in the install toast.

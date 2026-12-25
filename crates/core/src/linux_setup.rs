@@ -8,7 +8,8 @@
 //! `VKD3D_SHADER_OVERRIDE` launch option for FSR 4.1.1 shader overrides (see
 //! [`crate::optiscaler`]), and with CyberHID installed the
 //! `PROTON_ENABLE_HIDRAW` launch option and hidraw access for game
-//! controllers (see [`crate::hidraw`]).
+//! controllers (see [`crate::hidraw`]). One check is for every platform:
+//! Input Loader's merged files left active without it (see [`crate::cleanup`]).
 //!
 //! Every fix is offered, never applied on its own: the user confirms it, a
 //! record of what changed is kept under the app's data dir, and Undo puts
@@ -23,6 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::activity::{self, Kind};
+use crate::cleanup;
 use crate::desktop::user_command;
 use crate::game::{self, GameInstall, Store};
 use crate::hdr;
@@ -53,6 +55,8 @@ pub const FIX_HDR_WAYLAND: &str = "hdr-wayland";
 pub const FIX_FSR4: &str = "fsr4-overrides";
 pub const FIX_HIDRAW: &str = "cyberhid-hidraw";
 pub const FIX_HIDRAW_ACCESS: &str = "cyberhid-hidraw-access";
+/// Not about Proton: on every platform.
+pub const FIX_INPUT_LOADER: &str = "input-loader-stale";
 
 /// CyberHID's plugin, which reads game controllers through Wine's hid.dll.
 const CYBERHID_DLL: &str = "red4ext/plugins/cyberhid/cyberhid.dll";
@@ -722,8 +726,12 @@ fn runner(ctx: &Ctx) -> Option<hdr::Runner> {
 /// On Windows the game runs natively: there's no prefix, no overrides and no
 /// case-sensitive filesystem, so there is nothing to check.
 pub fn checks(ctx: &Ctx) -> Vec<Check> {
+    let mut out = Vec::new();
+    if cleanup::input_loader_stale(&ctx.game.path) {
+        out.push(input_loader_check(ctx));
+    }
     if cfg!(windows) {
-        return Vec::new();
+        return out;
     }
     let g = ctx.game;
     let needs = game::needs_overrides(g);
@@ -731,7 +739,6 @@ pub fn checks(ctx: &Ctx) -> Vec<Check> {
     let dlls = override_dlls(g);
     let redmods = game::has_redmods(&g.path);
     let running = ctx.probe.game_running.then_some(CLOSE_GAME);
-    let mut out = Vec::new();
     // Who needs the overrides, for the explanations.
     let mut who: Vec<&str> = Vec::new();
     if needs {
@@ -1061,6 +1068,27 @@ pub fn checks(ctx: &Ctx) -> Vec<Check> {
         });
     }
     out
+}
+
+/// Input Loader's merged button files are active with nothing to rebuild
+/// them (it or RED4ext was removed outside the app, or by an older version).
+fn input_loader_check(ctx: &Ctx) -> Check {
+    Check {
+        alt: None,
+        alt_id: None,
+        id: FIX_INPUT_LOADER.into(),
+        title: "Leftover Input Loader files".into(),
+        state: State::Problem,
+        detail: "input_loader.ini points the game at merged button files, and RED4ext or Input Loader is missing, so nothing rebuilds them. The game reads the old copies.".into(),
+        fix: Some(Action {
+            label: "Remove".into(),
+            confirm: "Move input_loader.ini and the merged button files in r6/cache out of the game folder? The game then reads its own button files. Input Loader writes new ones when it runs again.".into(),
+            blocked: ctx.probe.game_running.then(|| CLOSE_GAME.to_string()),
+        }),
+        undo: None,
+        copy: None,
+        copy_note: None,
+    }
 }
 
 /// What ReShade needs from Proton, for the ReShade card.
@@ -1553,6 +1581,14 @@ pub fn apply(ctx: &Ctx, id: &str) -> Result<String> {
     }
     let g = ctx.game;
     match id {
+        FIX_INPUT_LOADER => {
+            let mut bin = cleanup::Bin::new(&ctx.state_dir.join("removed"), "Input Loader files");
+            for rel in cleanup::INPUT_LOADER_FILES {
+                bin.take(&g.path, rel, None)?;
+            }
+            let dir = bin.dir().map(|d| d.display().to_string()).unwrap_or_default();
+            Ok(format!("Moved {} file(s) to {dir}", bin.count))
+        }
         FIX_VC | FIX_D3DCOMPILER => apply_tricks(ctx, id),
         FIX_FSR4 => write_fsr4(ctx),
         FIX_HIDRAW => write_hidraw(ctx),
@@ -2368,5 +2404,19 @@ mod tests {
         assert!(!sys32.join("vcruntime140_1.dll").exists(), "files the installer added are removed");
         assert_eq!(std::fs::read_to_string(pfx.path().join("user.reg")).unwrap(), "WINE REGISTRY Version 2\n");
         assert!(checks(&ctx).into_iter().find(|c| c.id == FIX_VC).unwrap().undo.is_none());
+    }
+
+    #[test]
+    fn offers_to_remove_input_loader_files_nothing_rebuilds() {
+        let (home, gdir, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        touch(&gdir.path().join("engine/config/platform/pc/input_loader.ini"), b"ini");
+        touch(&gdir.path().join("r6/cache/inputContexts.xml"), b"x");
+        let g = install(gdir.path(), Store::Manual, None, None);
+        let ctx = Ctx { home: home.path(), game: &g, state_dir: state.path().to_path_buf(), probe: Probe::default() };
+        assert!(checks(&ctx).iter().any(|c| c.id == FIX_INPUT_LOADER && c.state == State::Problem));
+        apply(&ctx, FIX_INPUT_LOADER).unwrap();
+        assert!(!gdir.path().join("engine/config/platform/pc/input_loader.ini").exists());
+        assert!(!gdir.path().join("r6/cache/inputContexts.xml").exists());
+        assert!(!checks(&ctx).iter().any(|c| c.id == FIX_INPUT_LOADER));
     }
 }

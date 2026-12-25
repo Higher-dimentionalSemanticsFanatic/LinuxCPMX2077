@@ -1,6 +1,6 @@
 {
   "_about": "Cyberpunk 2077 PC patches and the base-game features they added that mods used to provide, from the official patch notes on cyberpunk.net (each entry links its page). Versions are as the game exe reports them; dates are PC release dates. 'rework' marks a patch that reworked the systems mods build on. 'words' are matched as whole words in a mod's name and Nexus summary; 'nexus_mods' lists known mods by id. Edit this file to add entries; no code change is needed.",
-  "checked": "2026-10-10",
+  "checked": "2026-12-25",
   "patches": [
     {
       "version": "1.04",
@@ -552,6 +552,35 @@
           ]
         }
       ]
+    },
+    {
+      "version": "2.5",
+      "date": "2026-10-22",
+      "title": "Update 2.5",
+      "link": "https://www.cyberpunk.net/en/news/52120/check-out-whats-coming-to-night-city-in-the-edgerunners-2-update-for-cyberpunk-2077",
+      "features": [
+        { "id": "hand-cyberware-colors", "text": "Look and color of hand cyberware (Mantis Blades, Gorilla Arms, Monowire, Projectile Launch System) changeable at ripperdocs.",
+          "words": ["cyberware color", "cyberware colour", "mantis blades color", "mantis blade color", "gorilla arms color", "monowire color", "cyberarm color", "arm cyberware color"] },
+        { "id": "dual-wield", "text": "Dual-wielding Power pistols and revolvers (Double Trouble perk).",
+          "words": ["dual wield", "dual wielding", "akimbo", "dual pistols"] },
+        { "id": "stash-filters", "text": "Item filters in the apartment and vehicle stashes.",
+          "words": ["stash filter", "stash filters"] },
+        { "id": "save-grouping", "text": "Load Game menu groups saves by playthrough.",
+          "words": ["group saves", "save grouping", "saves by playthrough"] },
+        { "id": "npc-hairstyles", "text": "Some NPC-only hairstyles available to V.",
+          "words": ["npc hairstyles", "npc hair for v", "npc hairs for v"] },
+        { "id": "film-grain", "text": "Fixed: the Film Grain setting had no effect.",
+          "words": ["film grain fix", "fix film grain", "filmgrainfix"] },
+        { "id": "dlss45", "text": "DLSS 4.5 with 6X and Dynamic Multi Frame Generation.",
+          "words": ["dlss 4 5"] }
+      ]
+    },
+    {
+      "version": "2.51",
+      "date": "2026-12-08",
+      "title": "Patch 2.51",
+      "link": "https://www.cyberpunk.net/en/news/52183/patch-2-51-hits-cyberpunk-2077-across-all-platforms",
+      "features": []
     }
   ]
 }
