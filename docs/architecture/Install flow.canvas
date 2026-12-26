@@ -102,7 +102,7 @@
 		{
 			"id": "prev",
 			"type": "text",
-			"text": "### Older version installed?\nsame repo, or shared files + same Nexus page / base name / mostly same files → disable old one first\n\n[[Versions and replacing]]",
+			"text": "### Older version installed?\nsame repo (not an add-on file of the same release), or shared files + same Nexus page / base name / mostly same files → disable old one first\n\n[[Versions and replacing]]",
 			"x": 0,
 			"y": 1800,
 			"width": 440,

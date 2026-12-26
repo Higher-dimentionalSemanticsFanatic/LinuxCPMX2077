@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::activity::{self, Kind};
 use crate::archive::{self, Limits};
-use crate::db::{Db, GameRow, ModFile, NewMod, STATUS_DISABLED, STATUS_ENABLED};
+use crate::db::{Db, GameRow, ModFile, ModRow, NewMod, STATUS_DISABLED, STATUS_ENABLED};
 use crate::fomod;
 use crate::hash;
 use crate::{Error, Result};
@@ -307,6 +307,15 @@ fn presets_next_to_exe(staged: &Path, plan: &mut Plan) {
     if moved > 0 && moved == plan.files.len() && plan.layout == "engine-config" {
         plan.layout = "reshade".into();
     }
+}
+
+/// `new` and `old` are two different files of one release: the same version,
+/// and file names that differ in more than the version number.
+fn is_addon(new: &NewMod, old: &ModRow) -> bool {
+    let shape = |f: &Option<String>| f.as_deref().map(crate::sources::github::asset_shape);
+    new.version.is_some()
+        && new.version == old.version
+        && shape(&new.source_file).zip(shape(&old.source_file)).is_some_and(|(a, b)| a != b)
 }
 
 /// Why an archive has nothing to install, in words the user can act on.
@@ -768,7 +777,9 @@ impl Installer<'_> {
     /// files and either comes from the same Nexus page, has the same name
     /// apart from version numbers, or mostly overlaps it (at least half of
     /// each side's files are shared). An optional file from the same Nexus
-    /// page that shares no files with the main file is a separate mod.
+    /// page that shares no files with the main file is a separate mod, and so
+    /// is an add-on from the same repository: another file of the same
+    /// release with no files in common.
     pub fn previous_version(&self, game: &GameRow, meta: &NewMod, plan: &Plan) -> Result<Option<i64>> {
         let targets: HashSet<String> = plan.files.iter().map(|f| f.target.to_lowercase()).collect();
         let name = base_name(&meta.name);
@@ -780,7 +791,8 @@ impl Installer<'_> {
             let same_repo = !matches!(meta.source.as_str(), "nexus" | "manual")
                 && meta.source == m.source
                 && meta.source_ref.is_some()
-                && lower(&meta.source_ref) == lower(&m.source_ref);
+                && lower(&meta.source_ref) == lower(&m.source_ref)
+                && !(shared == 0 && is_addon(meta, &m));
             let same_page = meta.nexus_mod_id.is_some() && meta.nexus_mod_id == m.nexus_mod_id;
             let same_name = !name.is_empty() && name == base_name(&m.name);
             let mostly = !files.is_empty() && shared * 2 >= files.len() && shared * 2 >= targets.len();
@@ -1536,6 +1548,28 @@ mod tests {
         zip_with(&g2, &[("archive/pc/mod/tool_2.archive", b"2")]);
         assert_eq!(auto(&g2, gh("b")).unwrap().replaced.as_deref(), Some("Tool"));
         assert!(!game_dir.join("archive/pc/mod/tool_1.archive").exists());
+
+        // A different file of the same release with no files in common is an
+        // add-on; the next release of either file replaces only that one.
+        let rel = |file: &str, tag: &str| InstallOptions {
+            meta: NewMod { name: "View".into(), source: "github".into(), source_ref: Some("Owner/View".into()), source_file: Some(file.into()), version: Some(tag.into()), ..Default::default() },
+            ..Default::default()
+        };
+        let main1 = f.root.join("view1.zip");
+        zip_with(&main1, &[("archive/pc/mod/view.archive", b"1")]);
+        auto(&main1, rel("View.zip", "v1")).unwrap();
+        let add1 = f.root.join("height1.zip");
+        zip_with(&add1, &[("archive/pc/mod/view_height.archive", b"1")]);
+        assert_eq!(auto(&add1, rel("View.-.Height.zip", "v1")).unwrap().replaced, None);
+        assert!(game_dir.join("archive/pc/mod/view.archive").exists());
+        let main2 = f.root.join("view2.zip");
+        zip_with(&main2, &[("archive/pc/mod/view.archive", b"2")]);
+        assert!(auto(&main2, rel("View.zip", "v2")).unwrap().replaced.is_some());
+        assert!(game_dir.join("archive/pc/mod/view_height.archive").exists());
+        let add2 = f.root.join("height2.zip");
+        zip_with(&add2, &[("archive/pc/mod/view_height.archive", b"2")]);
+        assert!(auto(&add2, rel("View.-.Height.zip", "v2")).unwrap().replaced.is_some());
+        assert_eq!(std::fs::read(game_dir.join("archive/pc/mod/view.archive")).unwrap(), b"2");
     }
 
     #[test]
