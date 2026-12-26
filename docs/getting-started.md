@@ -122,7 +122,7 @@ each with a button that fixes it and, once fixed, an **Undo** button:
 
 | Item (button) | What the fix does |
 |---|---|
-| **Visual C++ runtime** (*Install vcrun2022*) | Installs `vcrun2022` into the game's prefix with protontricks (or winetricks with the game's own Proton). CET and RED4ext do not start without it. This can take a few minutes. |
+| **Visual C++ runtime** (*Install vcrun2022*) | Installs `vcrun2022` into the game's prefix with protontricks (or winetricks with the game's own Proton, also when protontricks crashes). CET and RED4ext do not start without it. This can take a few minutes. |
 | **Steam launch options** (*Set launch options*) | Sets `WINEDLLOVERRIDES="winmm,version=n,b" %command% --launcher-skip` (plus `-modded` if you use REDmod mods and the REDmod switch is on). `--launcher-skip` starts the game without the REDprelauncher window. **Close Steam first**: Steam overwrites the setting while it runs. |
 | **Shader compiler for ReShade** (*Install d3dcompiler_47*) | Only listed once ReShade is installed. Installs Microsoft's shader compiler into the prefix, which many ReShade effects need to compile. |
 | **DLL overrides**, Heroic only (*Set overrides*) | Sets the same `winmm` and `version` overrides in the Heroic prefix. |

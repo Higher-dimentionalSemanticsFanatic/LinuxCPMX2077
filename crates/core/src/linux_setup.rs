@@ -16,8 +16,9 @@
 //! because Steam rewrites `localconfig.vdf` when it quits.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -106,6 +107,9 @@ pub struct Probe {
     pub steam_running: bool,
     pub game_running: bool,
     pub protontricks: Option<Tricks>,
+    /// The Flatpak protontricks is installed, also when `protontricks` is the
+    /// native one.
+    pub protontricks_flatpak: bool,
     pub winetricks: Option<PathBuf>,
     pub cabextract: bool,
     pub hdr: hdr::Probe,
@@ -116,19 +120,20 @@ pub struct Probe {
 impl Probe {
     pub fn system() -> Self {
         let procs = processes();
-        let protontricks = which("protontricks").map(Tricks::Protontricks).or_else(|| {
-            let ok = user_command("flatpak")
-                .args(["info", PROTONTRICKS_FLATPAK])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success());
-            ok.then_some(Tricks::ProtontricksFlatpak)
-        });
+        let flatpak = user_command("flatpak")
+            .args(["info", PROTONTRICKS_FLATPAK])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        let protontricks = which("protontricks")
+            .map(Tricks::Protontricks)
+            .or_else(|| flatpak.then_some(Tricks::ProtontricksFlatpak));
         Probe {
             steam_running: procs.iter().any(|(comm, _)| comm == "steam") || crate::winsys::process_running("steam.exe"),
             game_running: procs.iter().any(|(_, cmd)| cmd.to_ascii_lowercase().contains("cyberpunk2077.exe")),
             protontricks,
+            protontricks_flatpak: flatpak,
             winetricks: which("winetricks"),
             cabextract: which("cabextract").is_some(),
             hdr: hdr::Probe::system(),
@@ -656,8 +661,9 @@ fn undo_action(ctx: &Ctx, id: &str, what: &str, blocked: Option<&str>) -> Option
     })
 }
 
-/// How the runtime would be installed for this game, or why it can't be.
-fn vc_installer(ctx: &Ctx) -> std::result::Result<(Tricks, Option<PathBuf>), String> {
+/// The ways to install a component into this game's prefix, best first (the
+/// later ones are for when protontricks itself crashes), or why there is none.
+fn installers(ctx: &Ctx) -> std::result::Result<Vec<(Tricks, Option<PathBuf>)>, String> {
     let p = &ctx.probe;
     let winetricks_with = |wine: Option<PathBuf>| -> std::result::Result<(Tricks, Option<PathBuf>), String> {
         match (&p.winetricks, wine) {
@@ -668,23 +674,33 @@ fn vc_installer(ctx: &Ctx) -> std::result::Result<(Tricks, Option<PathBuf>), Str
     };
     match ctx.game.store {
         Store::Steam => {
+            let mut out = Vec::new();
             if let Some(t) = &p.protontricks {
-                return Ok((t.clone(), None));
+                out.push((t.clone(), None));
+                // The Flatpak is often newer than a distribution's package.
+                if p.protontricks_flatpak && *t != Tricks::ProtontricksFlatpak {
+                    out.push((Tricks::ProtontricksFlatpak, None));
+                }
             }
             let wine = ctx.game.proton_prefix.as_deref().and_then(steam_proton_wine);
-            winetricks_with(wine).map_err(|e| {
-                if e.is_empty() {
-                    "Install protontricks first (Flathub: flatpak install flathub com.github.Matoking.protontricks, \
-                     or your distribution's protontricks package), then click again."
-                        .into()
-                } else {
-                    e
+            match winetricks_with(wine) {
+                Ok(w) => out.push(w),
+                Err(e) if out.is_empty() => {
+                    return Err(if e.is_empty() {
+                        "Install protontricks first (Flathub: flatpak install flathub com.github.Matoking.protontricks, \
+                         or your distribution's protontricks package), then click again."
+                            .into()
+                    } else {
+                        e
+                    });
                 }
-            })
+                Err(_) => {}
+            }
+            Ok(out)
         }
         _ => {
             let wine = game::heroic_game(ctx.home, &ctx.game.path).and_then(|h| h.wine);
-            winetricks_with(wine).map_err(|e| {
+            winetricks_with(wine).map(|w| vec![w]).map_err(|e| {
                 if e.is_empty() {
                     "Install winetricks and cabextract from your distribution, then click again. \
                      The Wine build is read from Heroic's settings for this game."
@@ -781,8 +797,8 @@ pub fn checks(ctx: &Ctx) -> Vec<Check> {
                     ),
                 };
                 let fix = (!vc.ok()).then(|| {
-                    let (blocked, how) = match vc_installer(ctx) {
-                        Ok((t, _)) => (running.map(String::from), match t {
+                    let (blocked, how) = match installers(ctx) {
+                        Ok(found) => (running.map(String::from), match found[0].0 {
                             Tricks::Protontricks(_) | Tricks::ProtontricksFlatpak => "protontricks",
                             Tricks::Winetricks(_) => "winetricks",
                         }),
@@ -820,8 +836,8 @@ pub fn checks(ctx: &Ctx) -> Vec<Check> {
     {
         let ok = compiler_ok(prefix);
         let fix = (!ok).then(|| {
-            let (blocked, how) = match vc_installer(ctx) {
-                Ok((Tricks::Winetricks(_), _)) => (running.map(String::from), "winetricks"),
+            let (blocked, how) = match installers(ctx) {
+                Ok(found) if matches!(found[0].0, Tricks::Winetricks(_)) => (running.map(String::from), "winetricks"),
                 Ok(_) => (running.map(String::from), "protontricks"),
                 Err(e) => (Some(running.map(String::from).unwrap_or(e)), "protontricks"),
             };
@@ -1649,10 +1665,11 @@ fn is_component_file(name: &str, id: &str) -> bool {
 /// winetricks: the Visual C++ runtime or the shader compiler.
 fn apply_tricks(ctx: &Ctx, id: &str) -> Result<String> {
     let prefix = ctx.game.proton_prefix.clone().ok_or_else(|| Error::Other("no prefix".into()))?;
-    let (tricks, wine) = vc_installer(ctx).map_err(Error::Other)?;
+    let found = installers(ctx).map_err(Error::Other)?;
     let verb = tricks_verb(id);
     // Back up once: a second run keeps the copy from before the first.
-    if load_record(ctx, id).is_none() {
+    let first_run = load_record(ctx, id).is_none();
+    if first_run {
         let backup = tricks_backup_dir(ctx, id);
         let _ = std::fs::remove_dir_all(&backup);
         let mut rec = Record { applied_at: now(), ..Default::default() };
@@ -1681,7 +1698,89 @@ fn apply_tricks(ctx: &Ctx, id: &str) -> Result<String> {
         save_record(ctx, id, &rec)?;
     }
 
-    let mut cmd = match &tricks {
+    let log_name = format!("{id}.log");
+    let log_path = ctx.state_dir.join(&log_name);
+    std::fs::create_dir_all(&ctx.state_dir)?;
+    std::fs::File::create(&log_path)?;
+    // Each installer appends to the log; the next one runs only when
+    // protontricks crashed.
+    let mut used = None;
+    let mut app_list_error = false;
+    let mut crashed = false;
+    let mut succeeded = false;
+    let mut output = String::new();
+    for (n, (tricks, wine)) in found.iter().enumerate() {
+        let mut cmd = tricks_command(tricks, wine.as_deref(), &prefix, verb);
+        let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let line = format!("{} {}", cmd.get_program().to_string_lossy(), args.join(" "));
+        activity::record_path(Kind::Setup, format!("Running {line} (output in {log_name})"), &prefix);
+        let mut log = std::fs::OpenOptions::new().append(true).open(&log_path)?;
+        writeln!(log, "$ {line}")?;
+        let start = log.metadata()?.len() as usize;
+        let status = cmd.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log).status()?;
+        activity::record(Kind::Setup, format!("{verb} installer finished: {status}"));
+        let all = std::fs::read(&log_path).unwrap_or_default();
+        output = String::from_utf8_lossy(all.get(start..).unwrap_or_default()).into_owned();
+        used = (n > 0).then_some(tricks);
+        succeeded = status.success();
+        // protontricks is a Python program: a traceback means it stopped on
+        // its own error, before it handed over to winetricks.
+        crashed = !succeeded && !matches!(tricks, Tricks::Winetricks(_)) && output.contains("Traceback (most recent call last)");
+        if !crashed {
+            break;
+        }
+        app_list_error |= output.contains("appinfo");
+    }
+    // Said after the result when an earlier installer crashed.
+    let note = match used {
+        Some(Tricks::Winetricks(_)) => " Used winetricks: protontricks crashed.",
+        Some(_) => " Used the protontricks Flatpak: protontricks crashed.",
+        None => "",
+    };
+    if id == FIX_D3DCOMPILER && compiler_ok(&prefix) {
+        return Ok(format!("Microsoft's d3dcompiler_47 installed. ReShade uses it from the next game start.{note}"));
+    }
+    let vc = vc_state(&prefix);
+    if id == FIX_VC && vc.ok() {
+        let v = match vc {
+            Vc::Native { version, .. } => format!(" {}.{}", version.0, version.1),
+            _ => String::new(),
+        };
+        return Ok(format!("Visual C++ runtime{v} installed. Start the game to check CET and RED4ext.{note}"));
+    }
+    // Steam's newer client keeps its app list in a folder, which older
+    // protontricks can't read. It stops there, before touching the prefix.
+    if crashed && app_list_error && game::steam_roots(ctx.home).iter().any(|r| r.join("appcache/appinfo").is_dir()) {
+        if first_run {
+            let _ = std::fs::remove_dir_all(tricks_backup_dir(ctx, id));
+            std::fs::remove_file(record_path(ctx, id))?;
+        }
+        return Err(Error::Other(format!(
+            "{verb} didn't install: protontricks crashed before changing the prefix. Steam's app list is a folder \
+             (appcache/appinfo), which protontricks reads from version 1.15.2 on. Update protontricks (your \
+             distribution's package, or: flatpak install flathub com.github.Matoking.protontricks), then click again.\n\
+             Full log: {}",
+            log_path.display()
+        )));
+    }
+    let lines: Vec<&str> = output.lines().rev().take(8).collect();
+    Err(Error::Other(format!(
+        "{verb} didn't install ({}). Undo restores the prefix.{note} Last output:\n{}\nFull log: {}",
+        if crashed {
+            "protontricks crashed"
+        } else if succeeded {
+            "the DLLs are still not in place"
+        } else {
+            "the installer failed"
+        },
+        lines.into_iter().rev().collect::<Vec<_>>().join("\n"),
+        log_path.display()
+    )))
+}
+
+/// The command that runs `verb` in the prefix with one of the installers.
+fn tricks_command(tricks: &Tricks, wine: Option<&Path>, prefix: &Path, verb: &str) -> Command {
+    match tricks {
         Tricks::Protontricks(p) => {
             let mut c = user_command(&p.to_string_lossy());
             c.args([STEAM_APP_ID, "-q", "--force", verb]);
@@ -1694,8 +1793,8 @@ fn apply_tricks(ctx: &Ctx, id: &str) -> Result<String> {
         }
         Tricks::Winetricks(w) => {
             let mut c = user_command(&w.to_string_lossy());
-            c.env("WINEPREFIX", &prefix).args(["-q", "--force", verb]);
-            if let Some(wine) = &wine {
+            c.env("WINEPREFIX", prefix).args(["-q", "--force", verb]);
+            if let Some(wine) = wine {
                 c.env("WINE", wine);
                 if let Some(server) = wine.parent().map(|d| d.join("wineserver")).filter(|p| p.is_file()) {
                     c.env("WINESERVER", server);
@@ -1703,38 +1802,7 @@ fn apply_tricks(ctx: &Ctx, id: &str) -> Result<String> {
             }
             c
         }
-    };
-    let log_name = format!("{id}.log");
-    let log_path = ctx.state_dir.join(&log_name);
-    std::fs::create_dir_all(&ctx.state_dir)?;
-    let log = std::fs::File::create(&log_path)?;
-    let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-    activity::record_path(
-        Kind::Setup,
-        format!("Running {} {} (output in {log_name})", cmd.get_program().to_string_lossy(), args.join(" ")),
-        &prefix,
-    );
-    let status = cmd.stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log).status()?;
-    activity::record(Kind::Setup, format!("{verb} installer finished: {status}"));
-    if id == FIX_D3DCOMPILER && compiler_ok(&prefix) {
-        return Ok("Microsoft's d3dcompiler_47 installed. ReShade uses it from the next game start.".into());
     }
-    let vc = vc_state(&prefix);
-    if id == FIX_VC && vc.ok() {
-        let v = match vc {
-            Vc::Native { version, .. } => format!(" {}.{}", version.0, version.1),
-            _ => String::new(),
-        };
-        return Ok(format!("Visual C++ runtime{v} installed. Start the game to check CET and RED4ext."));
-    }
-    let log = std::fs::read_to_string(&log_path).unwrap_or_default();
-    let tail: Vec<&str> = log.lines().rev().take(8).collect();
-    Err(Error::Other(format!(
-        "{verb} didn't install ({}). Undo restores the prefix. Last output:\n{}\nFull log: {}",
-        if status.success() { "the DLLs are still not in place" } else { "the installer failed" },
-        tail.into_iter().rev().collect::<Vec<_>>().join("\n"),
-        log_path.display()
-    )))
 }
 
 /// Put back what a fix changed.
@@ -2313,6 +2381,137 @@ mod tests {
         undo(&ctx, FIX_CASE).unwrap();
         assert_eq!(std::fs::read(game.join("Archive/PC/Mod/b.archive")).unwrap(), b"b");
         assert!(!game.join("archive/pc/mod/b.archive").exists());
+    }
+
+    #[cfg(unix)]
+    fn script(p: &Path, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        touch(p, format!("#!/bin/sh\n{body}\n").as_bytes());
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p.to_path_buf()
+    }
+
+    /// What protontricks older than 1.15.2 prints with Steam's app-list folder.
+    #[cfg(unix)]
+    const CRASH: &str = "echo 'Traceback (most recent call last):'
+echo \"FileNotFoundError: [Errno 2] No such file or directory: '/x/appcache/appinfo.vdf'\"
+exit 1";
+
+    /// A Steam library with a prefix that a Proton build has run.
+    #[cfg(unix)]
+    fn steam_prefix(dir: &Path) -> PathBuf {
+        let proton = dir.join("Proton");
+        touch(&proton.join("files/bin/wine"), b"");
+        let data = dir.join("compatdata/1091500");
+        touch(&data.join("config_info"), format!("9.0\n{}/files/share/fonts/\n", proton.display()).as_bytes());
+        touch(&data.join("pfx/user.reg"), b"WINE REGISTRY Version 2\n");
+        data.join("pfx")
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn crashed_protontricks_hands_over_to_winetricks() {
+        let home = tempfile::tempdir().unwrap();
+        let gdir = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let prefix = steam_prefix(tmp.path());
+        let protontricks = script(&tmp.path().join("protontricks"), CRASH);
+        let winetricks = script(
+            &tmp.path().join("winetricks"),
+            "mkdir -p \"$WINEPREFIX/drive_c/windows/system32\" && echo ms > \"$WINEPREFIX/drive_c/windows/system32/d3dcompiler_47.dll\"",
+        );
+        let g = install(gdir.path(), Store::Steam, Some(prefix), None);
+        let ctx = Ctx {
+            home: home.path(),
+            game: &g,
+            state_dir: state.path().to_path_buf(),
+            probe: Probe {
+                protontricks: Some(Tricks::Protontricks(protontricks.clone())),
+                winetricks: Some(winetricks.clone()),
+                cabextract: true,
+                ..Default::default()
+            },
+        };
+        let order: Vec<Tricks> = installers(&ctx).unwrap().into_iter().map(|(t, _)| t).collect();
+        assert_eq!(order, [Tricks::Protontricks(protontricks), Tricks::Winetricks(winetricks)]);
+
+        // An earlier record keeps the compiler check listed without ReShade.
+        save_record(&ctx, FIX_D3DCOMPILER, &Record::default()).unwrap();
+        let msg = apply(&ctx, FIX_D3DCOMPILER).unwrap();
+        assert!(msg.ends_with("Used winetricks: protontricks crashed."), "{msg}");
+        let log = std::fs::read_to_string(state.path().join("d3dcompiler.log")).unwrap();
+        assert!(log.contains("Traceback") && log.contains("winetricks -q --force d3dcompiler_47"), "{log}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn flatpak_protontricks_is_tried_after_the_native_one() {
+        let home = tempfile::tempdir().unwrap();
+        let gdir = tempfile::tempdir().unwrap();
+        let g = install(gdir.path(), Store::Steam, None, None);
+        let native = Tricks::Protontricks(PathBuf::from("/usr/bin/protontricks"));
+        let mut ctx = Ctx {
+            home: home.path(),
+            game: &g,
+            state_dir: home.path().to_path_buf(),
+            probe: Probe { protontricks: Some(native.clone()), protontricks_flatpak: true, ..Default::default() },
+        };
+        let order = |ctx: &Ctx| installers(ctx).unwrap().into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+        assert_eq!(order(&ctx), [native, Tricks::ProtontricksFlatpak]);
+        ctx.probe.protontricks = Some(Tricks::ProtontricksFlatpak);
+        assert_eq!(order(&ctx), [Tricks::ProtontricksFlatpak]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn app_folder_crash_asks_for_an_update_and_leaves_nothing_to_undo() {
+        let home = tempfile::tempdir().unwrap();
+        let gdir = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join(".local/share/Steam/steamapps")).unwrap();
+        std::fs::create_dir_all(home.path().join(".local/share/Steam/appcache/appinfo")).unwrap();
+        let g = install(gdir.path(), Store::Steam, Some(steam_prefix(tmp.path())), None);
+        let ctx = Ctx {
+            home: home.path(),
+            game: &g,
+            state_dir: state.path().to_path_buf(),
+            probe: Probe {
+                protontricks: Some(Tricks::Protontricks(script(&tmp.path().join("protontricks"), CRASH))),
+                ..Default::default()
+            },
+        };
+        let err = apply(&ctx, FIX_VC).unwrap_err().to_string();
+        assert!(err.contains("1.15.2") && err.contains("before changing the prefix"), "{err}");
+        assert!(load_record(&ctx, FIX_VC).is_none());
+        assert!(!state.path().join(FIX_VC).exists());
+        assert!(checks(&ctx).into_iter().find(|c| c.id == FIX_VC).unwrap().undo.is_none());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn failed_installer_without_a_crash_is_not_retried() {
+        let home = tempfile::tempdir().unwrap();
+        let gdir = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let protontricks = script(&tmp.path().join("protontricks"), "echo 'download failed'; exit 1");
+        let winetricks = script(&tmp.path().join("winetricks"), "echo ran-winetricks");
+        let g = install(gdir.path(), Store::Steam, Some(steam_prefix(tmp.path())), None);
+        let ctx = Ctx {
+            home: home.path(),
+            game: &g,
+            state_dir: state.path().to_path_buf(),
+            probe: Probe {
+                protontricks: Some(Tricks::Protontricks(protontricks)),
+                winetricks: Some(winetricks),
+                cabextract: true,
+                ..Default::default()
+            },
+        };
+        let err = apply(&ctx, FIX_VC).unwrap_err().to_string();
+        assert!(err.contains("the installer failed") && err.contains("download failed") && !err.contains("ran-winetricks"), "{err}");
     }
 
     #[test]
