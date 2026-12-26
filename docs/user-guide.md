@@ -101,7 +101,10 @@ it), the left and right arrow keys also resize it.
   and the app offers fixes on its own after you install a mod that needs one
   (after a download queue, once the whole queue has finished).
   - *Visual C++ runtime* → **Install vcrun2022** (protontricks, Flatpak
-    protontricks, or winetricks with the game's own Proton).
+    protontricks, or winetricks with the game's own Proton). If protontricks
+    crashes with a Python error, the next of these that is installed runs
+    instead, and the result line says which one. **Install d3dcompiler_47**
+    does the same.
   - *Steam launch options* → **Set launch options** writes
     `WINEDLLOVERRIDES="winmm,version=n,b" %command% --launcher-skip` (plus
     `-modded` when REDmod mods are installed and the REDmod switch is not
@@ -1591,6 +1594,14 @@ API key is in Windows Credential Manager.
 Use **Install vcrun2022** in the Game panel, or run
 `protontricks 1091500 vcrun2022` yourself, then check the Steam launch
 options are set (Steam must be closed while the app sets them).
+
+**Install vcrun2022 fails with `No such file or directory: …/appcache/appinfo.vdf`.**
+Newer Steam clients keep this list in a folder, `appcache/appinfo`, which
+protontricks reads from version 1.15.2 on. Update protontricks (your
+distribution's package, or
+`flatpak install flathub com.github.Matoking.protontricks`), then click
+**Install vcrun2022** again. With winetricks and cabextract installed, the
+app uses them instead on its own.
 
 **ReShade doesn't show up in game.** On Linux, check the ReShade card's
 **Launch options** row says *set*; Steam must be closed while the app writes
