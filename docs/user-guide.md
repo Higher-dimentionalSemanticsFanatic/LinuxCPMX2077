@@ -80,7 +80,9 @@ counts as the same mod when it comes from the same GitHub repository, or
 when it installs some of the same files and comes from the same Nexus page,
 has the same name apart from version numbers, or mostly overlaps. An
 optional file from the same Nexus page that shares no files with the main
-one is installed next to it instead.
+one is installed next to it instead, and so is an add-on from a GitHub
+release: a second file of the same release with no files in common with the
+first (the height adjustment of Immersive First Person, for example).
 
 ## Game panel
 
@@ -1333,24 +1335,44 @@ Browse and download mods. The switch at the top right picks the source:
 
 ### GitHub
 
-![Get mods switched to GitHub, showing the featured frameworks](images/get-mods-github.png)
+![Get mods switched to GitHub, showing the featured list](images/get-mods-github.png)
 
-The core frameworks and many mods ship as GitHub releases.
+The core frameworks, many libraries and some mods ship as GitHub releases.
 
-- With an empty search, the featured list shows CET, RED4ext, redscript,
-  ArchiveXL, TweakXL and Codeware (badge *Framework*), and CyberHID (badge
-  *Mod*: pedals, wheels, flight sticks and button boxes as gamepad input;
-  bindings are set in its window in the Cyber Engine Tweaks overlay, so it
-  needs RED4ext and CET).
-  **Install missing frameworks** installs every framework the game lacks,
-  each after what it needs; CyberHID only installs when you pick it. On
-  Linux, installing CyberHID adds the *CyberHID controllers* item to the
-  Linux setup fixes.
+- With an empty search, the featured list shows mods published on GitHub,
+  each with a badge. **Install missing frameworks** installs every core
+  framework the game lacks, each after what it needs. Everything else installs
+  only when you pick it.
+- On a featured mod's page, **Install with what it needs** queues it after
+  whatever it needs that the game doesn't have yet.
+- The featured mods other than the frameworks and CyberHID were picked from
+  GitHub in December 2026: each had a release since October 2026 that
+  installs into the game folder. Their download layout was checked, not how
+  they behave in the game.
+
+| Badge | On the list |
+|---|---|
+| *Framework* | CET, RED4ext, redscript, ArchiveXL, TweakXL, Codeware |
+| *Library* (other mods need them) | Audioware, Input Loader, Mod Settings, RedData, RedFileSystem, RedHttpClient, RedSocket, Custom Hacking System |
+| *Mod* | CyberHID, Equipment-EX, PhotoMode-EX, radioExt, Let There Be Flight, In-World Navigation, Custom Game Controller, New Game+, Immersive First Person, Vehicle Security Rework, A.G.I.S. All Game Items Store, Better Loot Markers, BetterSleeves, Render Plane Fix, Loot Icons Extension, DiscordRPC 2, Cyberpunk Archipelago |
+| *Modder tool* | RedHotTools, World Builder, Removal Editor |
+
+- **CyberHID** adds pedals, wheels, flight sticks and button boxes to the
+  game's gamepad input; bindings are set in its window in the Cyber Engine
+  Tweaks overlay, so it needs RED4ext and CET. On Linux, installing it adds
+  the *CyberHID controllers* item to the Linux setup fixes.
+- **A.G.I.S. All Game Items Store** also needs Virtual Atelier, which is only
+  on Nexus Mods; get it there.
+- A release with more than one file to choose from (BetterSleeves with or
+  without its clothing fixes, Immersive First Person and its add-ons) asks
+  **Several files: select the file to install** when queued; on the mod's page
+  each file has its own **Download & install**.
+- Developer builds (`DEV_ONLY`), debug symbols, tracker packs and builds for
+  other systems are listed but not offered for install.
 - A repository with pre-releases only (CyberHID 0.x) installs its newest
   pre-release; otherwise the newest full release is used.
 - Search by name, or paste `owner/repo` or a repository URL, to see its
-  releases and assets. **Install with what it needs** installs a framework
-  together with its dependencies.
+  releases and assets.
 - Release lists are cached for 10 minutes (GitHub allows 60 requests an hour
   without a token), so a brand-new release can take that long to show.
 

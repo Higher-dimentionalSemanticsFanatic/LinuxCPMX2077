@@ -44,6 +44,9 @@ Get mods › GitHub lists it, and on Linux the Game panel sets the
   the frameworks that need a new release.
 - **Fixes the Linux side for you**: the Visual C++ runtime in the Proton
   prefix and the Steam launch options mods need, each with an Undo.
+- **Featured GitHub mods**: frameworks, libraries (Audioware, Mod Settings,
+  Input Loader, ...) and mods published as GitHub releases, installed with
+  what they need.
 - **Nexus Mods and GitHub in the app**: browse, download, verify and install,
   with a download queue and update checks.
 - **Netrunner panel**: one place to see what's wrong, docked under the
@@ -119,7 +122,8 @@ Screenshots show sample data, with file locations blurred.
   repository, or installs some of the same files and comes from the same
   Nexus page, has the same name apart from version numbers, or mostly
   overlaps. An optional file from the same Nexus page that shares no files
-  with the main one is installed next to it.
+  with the main one is installed next to it, and so is an add-on file from the
+  same GitHub release.
 - **Modpacks tab**: browse and search Nexus collections, open one to see
   which of its mods you have, which are missing, turned off or on another
   version, and install the missing ones through the download queue, by

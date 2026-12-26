@@ -44,6 +44,11 @@ const MAX_ZIPBALL: u64 = 256 << 20;
 
 /// [`Featured::category`] of the core frameworks.
 pub const FRAMEWORK: &str = "Framework";
+/// [`Featured::category`] of what other mods build on.
+pub const LIBRARY: &str = "Library";
+pub const MOD: &str = "Mod";
+/// [`Featured::category`] of in-game tools for mod authors.
+pub const TOOL: &str = "Modder tool";
 
 /// A well-known framework or mod hosted on GitHub, shown before the user
 /// searches.
@@ -54,13 +59,17 @@ pub struct Featured {
     pub name: &'static str,
     /// What it is, in one line.
     pub what: &'static str,
-    /// Id in [`crate::game::detect_frameworks`].
+    /// Id used by `requires`; for a [`FRAMEWORK`], its id in
+    /// [`crate::game::detect_frameworks`].
     pub key: &'static str,
-    /// Keys of the frameworks it needs to load.
+    /// Keys of the entries it needs to load.
     pub requires: &'static [&'static str],
     /// [`FRAMEWORK`] for the core frameworks **Install missing frameworks**
-    /// installs; anything else is a mod installed only when picked.
+    /// installs; anything else is installed only when picked or required.
     pub category: &'static str,
+    /// A file in the game folder that shows it is installed. Set on the
+    /// non-frameworks other entries require.
+    pub marker: Option<&'static str>,
 }
 
 /// Well-known frameworks and mods hosted on GitHub, in the order they
@@ -73,6 +82,7 @@ pub const FEATURED: &[Featured] = &[
         key: "cet",
         requires: &[],
         category: FRAMEWORK,
+        marker: None,
     },
     Featured {
         repo: "wopss/RED4ext",
@@ -81,6 +91,7 @@ pub const FEATURED: &[Featured] = &[
         key: "red4ext",
         requires: &[],
         category: FRAMEWORK,
+        marker: None,
     },
     Featured {
         repo: "jac3km4/redscript",
@@ -89,6 +100,7 @@ pub const FEATURED: &[Featured] = &[
         key: "redscript",
         requires: &[],
         category: FRAMEWORK,
+        marker: None,
     },
     Featured {
         repo: "psiberx/cp2077-archive-xl",
@@ -97,6 +109,7 @@ pub const FEATURED: &[Featured] = &[
         key: "archivexl",
         requires: &["red4ext"],
         category: FRAMEWORK,
+        marker: None,
     },
     Featured {
         repo: "psiberx/cp2077-tweak-xl",
@@ -105,6 +118,7 @@ pub const FEATURED: &[Featured] = &[
         key: "tweakxl",
         requires: &["red4ext"],
         category: FRAMEWORK,
+        marker: None,
     },
     Featured {
         repo: "psiberx/cp2077-codeware",
@@ -113,6 +127,79 @@ pub const FEATURED: &[Featured] = &[
         key: "codeware",
         requires: &["red4ext", "redscript"],
         category: FRAMEWORK,
+        marker: None,
+    },
+    Featured {
+        repo: "cyb3rpsych0s1s/audioware",
+        name: "Audioware",
+        what: "Plays the custom audio (voice lines, music, sound effects) of mods that use it.",
+        key: "audioware",
+        requires: &["red4ext", "redscript", "codeware"],
+        category: LIBRARY,
+        marker: None,
+    },
+    Featured {
+        repo: "jackhumbert/cyberpunk2077-input-loader",
+        name: "Input Loader",
+        what: "Merges the key bindings mods add into the game's input configuration.",
+        key: "input_loader",
+        requires: &["red4ext"],
+        category: LIBRARY,
+        marker: Some("red4ext/plugins/input_loader/input_loader.dll"),
+    },
+    Featured {
+        repo: "jackhumbert/mod_settings",
+        name: "Mod Settings",
+        what: "In-game settings menu for redscript and RED4ext mods.",
+        key: "mod_settings",
+        requires: &["red4ext", "redscript", "archivexl"],
+        category: LIBRARY,
+        marker: Some("red4ext/plugins/mod_settings/mod_settings.dll"),
+    },
+    Featured {
+        repo: "rayshader/cp2077-red-data",
+        name: "RedData",
+        what: "JSON reading and writing for redscript and CET mods.",
+        key: "reddata",
+        requires: &["red4ext", "redscript"],
+        category: LIBRARY,
+        marker: None,
+    },
+    Featured {
+        repo: "rayshader/cp2077-red-filesystem",
+        name: "RedFileSystem",
+        what: "File reading and writing for redscript and CET mods.",
+        key: "redfilesystem",
+        requires: &["red4ext", "redscript"],
+        category: LIBRARY,
+        marker: None,
+    },
+    Featured {
+        repo: "rayshader/cp2077-red-httpclient",
+        name: "RedHttpClient",
+        what: "HTTP requests for redscript and CET mods.",
+        key: "redhttpclient",
+        requires: &["red4ext", "redscript"],
+        category: LIBRARY,
+        marker: None,
+    },
+    Featured {
+        repo: "rayshader/cp2077-red-socket",
+        name: "RedSocket",
+        what: "TCP connections for redscript and CET mods.",
+        key: "redsocket",
+        requires: &["red4ext", "redscript", "cet"],
+        category: LIBRARY,
+        marker: None,
+    },
+    Featured {
+        repo: "ElysiumRL/CustomHackingSystem",
+        name: "Custom Hacking System",
+        what: "Hacking minigames with custom programs, for mods that use them.",
+        key: "custom_hacking_system",
+        requires: &["red4ext", "cet", "redscript", "tweakxl", "codeware"],
+        category: LIBRARY,
+        marker: Some("bin/x64/plugins/cyber_engine_tweaks/mods/CustomHackingSystem/init.lua"),
     },
     Featured {
         repo: "Higher-dimentionalSemanticsFanatic/CyberHID",
@@ -120,7 +207,179 @@ pub const FEATURED: &[Featured] = &[
         what: "Adds pedals, wheels, flight sticks and button boxes to the game's gamepad input. Bindings are set in its window in the Cyber Engine Tweaks overlay.",
         key: "cyberhid",
         requires: &["red4ext", "cet"],
-        category: "Mod",
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "psiberx/cp2077-equipment-ex",
+        name: "Equipment-EX",
+        what: "Transmog with over 30 clothing slots and an outfit manager.",
+        key: "equipment_ex",
+        requires: &["redscript", "archivexl", "tweakxl", "codeware"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "psiberx/cp2077-photomode-ex",
+        name: "PhotoMode-EX",
+        what: "Photo mode additions: custom characters, appearance and pose presets, rotation on three axes, terrain snapping.",
+        key: "photomode_ex",
+        requires: &["red4ext", "redscript"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "justarandomguyintheinternet/CP77_radioExt",
+        name: "radioExt",
+        what: "Custom radio stations. Stations are added under Installed mods, RadioEXT.",
+        key: "radioext",
+        requires: &["red4ext", "cet"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "jackhumbert/let_there_be_flight",
+        name: "Let There Be Flight",
+        what: "Flight for the game's vehicles.",
+        key: "let_there_be_flight",
+        requires: &["red4ext", "redscript", "archivexl", "tweakxl", "input_loader"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "jackhumbert/in_world_navigation",
+        name: "In-World Navigation",
+        what: "Shows the route to the quest or map marker as holographic arrows in the world.",
+        key: "in_world_navigation",
+        requires: &["red4ext", "redscript", "mod_settings"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "jackhumbert/custom_game_controller",
+        name: "Custom Game Controller",
+        what: "Game controller, wheel and flight stick input, set up with one redscript file per device (you write it).",
+        key: "custom_game_controller",
+        requires: &["red4ext", "redscript", "archivexl"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "alphanin9/CyberpunkNewGamePlus",
+        name: "New Game+",
+        what: "New game with the character and items of an existing save.",
+        key: "new_game_plus",
+        requires: &["red4ext", "redscript", "archivexl", "tweakxl"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "cp2077/ImmersiveFirstPerson",
+        name: "Immersive First Person",
+        what: "First-person body view and free look. Height adjustment is a separate file.",
+        key: "immersive_first_person",
+        requires: &["red4ext", "cet", "redscript"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "ElysiumRL/VehicleSecurityRework",
+        name: "Vehicle Security Rework",
+        what: "Civilian vehicles need a hack to unlock; a failed hack calls the police.",
+        key: "vehicle_security_rework",
+        requires: &["red4ext", "cet", "redscript", "archivexl", "tweakxl", "input_loader", "mod_settings", "custom_hacking_system"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "neideltern/agis-all-game-items-store",
+        name: "A.G.I.S. All Game Items Store",
+        what: "In-game stores selling almost every item. Also needs Virtual Atelier from Nexus Mods.",
+        key: "agis",
+        requires: &["red4ext", "redscript", "archivexl", "codeware"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "rodikh/BetterLootMarkers-Cyberpunk-mod",
+        name: "Better Loot Markers",
+        what: "Loot markers that show item types and quality.",
+        key: "better_loot_markers",
+        requires: &["cet"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "Marco4413/CP77-BetterSleeves",
+        name: "BetterSleeves",
+        what: "Rolls sleeves up and down from CET hotkeys and menus.",
+        key: "better_sleeves",
+        requires: &["cet"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "Marco4413/CP77-RenderPlaneFix",
+        name: "Render Plane Fix",
+        what: "Fixes sleeves and clothing drawn behind the arms in first person.",
+        key: "render_plane_fix",
+        requires: &["red4ext", "cet", "codeware"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "cyb3rpsych0s1s/LootIconsExtensionFix",
+        name: "Loot Icons Extension",
+        what: "Extended, configurable loot icons.",
+        key: "loot_icons_extension",
+        requires: &["red4ext", "redscript"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "Marco4413/CP77-DiscordRPC2",
+        name: "DiscordRPC 2",
+        what: "Discord Rich Presence: level, street cred and activity.",
+        key: "discord_rpc",
+        requires: &["red4ext", "redscript", "cet"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "247Tossing/cyberpunk_archipelago",
+        name: "Cyberpunk Archipelago",
+        what: "Randomizer client for an Archipelago multiworld server.",
+        key: "archipelago",
+        requires: &["red4ext", "cet", "redscript", "archivexl", "tweakxl", "codeware"],
+        category: MOD,
+        marker: None,
+    },
+    Featured {
+        repo: "psiberx/cp2077-red-hot-tools",
+        name: "RedHotTools",
+        what: "For mod authors: reloads mod files while the game runs and inspects world objects.",
+        key: "redhottools",
+        requires: &["red4ext", "cet", "redscript", "archivexl"],
+        category: TOOL,
+        marker: Some("red4ext/plugins/RedHotTools/RedHotTools.dll"),
+    },
+    Featured {
+        repo: "justarandomguyintheinternet/CP77_entSpawner",
+        name: "World Builder",
+        what: "For mod authors: places objects in the world and exports them as a mod.",
+        key: "world_builder",
+        requires: &["red4ext", "cet", "redscript", "archivexl", "codeware"],
+        category: TOOL,
+        marker: None,
+    },
+    Featured {
+        repo: "justarandomguyintheinternet/CP77_removalEditor",
+        name: "Removal Editor",
+        what: "For mod authors: removes world objects through ArchiveXL files.",
+        key: "removal_editor",
+        requires: &["cet", "archivexl", "redhottools"],
+        category: TOOL,
+        marker: None,
     },
 ];
 
@@ -132,16 +391,27 @@ fn featured_by_repo(repo: &str) -> Option<&'static Featured> {
     FEATURED.iter().find(|f| f.repo.eq_ignore_ascii_case(repo))
 }
 
-/// The frameworks to install for `wanted` (keys or `owner/repo`), with
-/// everything they need that isn't in `present` (installed framework keys),
-/// each after its requirements. Wanted frameworks are kept even if present,
-/// so a reinstall stays possible.
+/// Keys of what the game folder already has: the frameworks, and the other
+/// entries something else requires (by their [`Featured::marker`]).
+pub fn present_keys(game_dir: &Path) -> Vec<String> {
+    let frameworks = crate::game::detect_frameworks(game_dir).into_iter().filter(|f| f.installed).map(|f| f.id);
+    let marked = FEATURED
+        .iter()
+        .filter(|f| f.marker.is_some_and(|m| crate::game::exists_ci(game_dir, m)))
+        .map(|f| f.key.to_string());
+    frameworks.chain(marked).collect()
+}
+
+/// The entries to install for `wanted` (keys or `owner/repo`), with
+/// everything they need that isn't in `present` ([`present_keys`]), each
+/// after its requirements. Wanted entries are kept even if present, so a
+/// reinstall stays possible.
 pub fn install_plan(wanted: &[String], present: &[String]) -> Result<Vec<&'static Featured>> {
     let is_present = |k: &str| present.iter().any(|p| p.eq_ignore_ascii_case(k));
     let mut need: Vec<&'static Featured> = Vec::new();
     let mut stack = Vec::new();
     for w in wanted {
-        let f = featured_by_key(w).or_else(|| featured_by_repo(w)).ok_or_else(|| Error::Other(format!("{w} is not a known framework")))?;
+        let f = featured_by_key(w).or_else(|| featured_by_repo(w)).ok_or_else(|| Error::Other(format!("{w} is not a featured GitHub mod")))?;
         stack.push((f, true));
     }
     while let Some((f, explicit)) = stack.pop() {
@@ -239,15 +509,17 @@ pub fn parse_repo_ref(s: &str) -> Option<(String, String)> {
 
 /// An archive the installer can take. Releases often add debug symbols
 /// (`red4ext-symbols-1.30.0.zip`, `*-pdb.zip`) or builds for other systems
-/// (`redscript-v0.5.31-macos.zip`) next to the game files; those are
+/// (`redscript-v0.5.31-macos.zip`), developer builds (`*-DEV_ONLY.zip`) and
+/// tracker packs (`*_poptracker_*.zip`) next to the game files; those are
 /// downloadable but never installed, so the one real archive is picked.
 fn is_installable(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     let archive = [".zip", ".7z", ".rar"].iter().any(|e| n.ends_with(e));
     let stem = n.rsplit_once('.').map_or(n.as_str(), |(s, _)| s);
     let words: Vec<&str> = stem.split(|c: char| !c.is_ascii_alphanumeric()).collect();
-    let other = ["pdb", "pdbs", "symbols", "debug", "macos", "darwin", "osx", "mac", "linux", "source", "src", "sdk"];
-    archive && !words.iter().any(|w| other.contains(w))
+    let other = ["pdb", "pdbs", "symbols", "debug", "macos", "darwin", "osx", "mac", "linux", "source", "src", "sdk", "poptracker"];
+    let dev_only = words.windows(2).any(|w| w == ["dev", "only"]);
+    archive && !dev_only && !words.iter().any(|w| other.contains(w))
 }
 
 /// Release notes are Markdown; show them as text, bounded.
@@ -975,17 +1247,42 @@ mod tests {
         assert_eq!(keys(&["red4ext"], &["red4ext"]), ["red4ext"], "asked for explicitly: reinstall");
         assert_eq!(keys(&["cyberhid"], &["red4ext"]), ["cet", "cyberhid"]);
         assert!(install_plan(&["nope".into()], &[]).is_err());
+        // Requirements that are mods themselves, and their own requirements.
+        assert_eq!(
+            keys(&["let_there_be_flight"], &["red4ext", "redscript", "tweakxl"]),
+            ["archivexl", "input_loader", "let_there_be_flight"]
+        );
+        assert_eq!(keys(&["removal_editor"], &["cet", "red4ext", "redscript", "archivexl", "redhottools"]), ["removal_editor"]);
+    }
+
+    #[test]
+    fn finds_required_mods_in_the_game_folder() {
+        let game = tempfile::tempdir().unwrap();
+        assert!(present_keys(game.path()).is_empty());
+        for m in ["red4ext/RED4ext.dll", "red4ext/plugins/input_loader/input_loader.dll"] {
+            let p = game.path().join(m);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        assert_eq!(present_keys(game.path()), ["red4ext", "input_loader"]);
     }
 
     #[test]
     fn featured_order_is_an_install_order() {
+        let detected = crate::game::detect_frameworks(std::path::Path::new("/nonexistent"));
         for (i, f) in FEATURED.iter().enumerate() {
+            assert!(!FEATURED[..i].iter().any(|d| d.key == f.key || d.repo.eq_ignore_ascii_case(f.repo)), "{} is listed twice", f.key);
+            assert!(parse_repo_ref(f.repo).is_some(), "{}", f.repo);
             for r in f.requires {
                 let at = FEATURED.iter().position(|d| d.key == *r).expect("requirement is featured");
                 assert!(at < i, "{} must come after {r}", f.key);
+                assert!(
+                    detected.iter().any(|d| d.id == *r) || FEATURED[at].marker.is_some(),
+                    "nothing shows whether {r} is already installed"
+                );
             }
             if f.category == FRAMEWORK {
-                assert!(crate::game::detect_frameworks(std::path::Path::new("/nonexistent")).iter().any(|d| d.id == f.key));
+                assert!(detected.iter().any(|d| d.id == f.key));
             }
         }
     }
@@ -1136,7 +1433,7 @@ mod tests {
 
     #[test]
     fn symbols_and_other_systems_are_not_installable() {
-        for n in ["red4ext-1.30.0.zip", "cet_1.37.1.zip", "redscript-v0.5.31-windows.zip", "TweakXL-1.11.4.zip", "Mod.7z"] {
+        for n in ["red4ext-1.30.0.zip", "cet_1.37.1.zip", "redscript-v0.5.31-windows.zip", "TweakXL-1.11.4.zip", "Mod.7z", "Audioware-windows-v1.12.0.zip", "Dev.Tools.zip"] {
             assert!(is_installable(n), "{n}");
         }
         for n in [
@@ -1146,6 +1443,8 @@ mod tests {
             "TweakXL-1.0-pdb.zip",
             "redscript-v0.5.31-macos.zip",
             "ArchiveXL-1.21.0.pdb",
+            "Audioware-windows-v1.12.0-DEV_ONLY.zip",
+            "cyberpunk2077_poptracker_.0.7.7.zip",
         ] {
             assert!(!is_installable(n), "{n}");
         }

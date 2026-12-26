@@ -2542,6 +2542,11 @@ async function searchSource() {
   await runSourceList(currentSource, { text, page: 1 });
 }
 
+// "a", "a and b", "a, b and c".
+function listNames(names) {
+  return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
 // Queue frameworks (GitHub ids; none = every missing one) with whatever they
 // need first. The queue installs in order, so requirements land first.
 async function installFrameworks(wanted = []) {
@@ -2609,7 +2614,7 @@ async function showSourceDetails(source, id, replacing = null) {
           l.category ? el("span", { class: "badge" }, l.category) : null,
           installed.has(l.id.toLowerCase()) ? el("span", { class: "badge ok" }, "installed") : null),
         el("p", {}, l.summary || ""),
-        l.requires.length ? el("p", { class: "muted" }, `Needs ${l.requires.join(" and ")} to load.`) : null,
+        l.requires.length ? el("p", { class: "muted" }, `Needs ${listNames(l.requires)} to load.`) : null,
         l.requires.length && !replacing ? el("button", {
           title: `Queue ${l.name} after whatever it needs that this game doesn't have yet`,
           onclick: (e) => busy(e.target, () => installFrameworks([l.id])),
