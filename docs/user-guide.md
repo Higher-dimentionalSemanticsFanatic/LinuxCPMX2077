@@ -878,7 +878,7 @@ connected Nexus account for collections.
     [mod profile](#installed-mods) of the collection's own, named after it
     and filed under the current game version. One confirmation lists the
     mods to disable (enabled, not in the collection) and to enable (in the
-    collection, turned off). When the enabled mods match no profile, they
+    collection, turned off); **Switch and install** accepts it. When the enabled mods match no profile, they
     are saved first as profile *Before* followed by the collection name. The profile lists the
     required mods, the optional ones already installed (all optional ones
     with **Install all, with optional**) and the frameworks enabled now

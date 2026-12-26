@@ -13,11 +13,11 @@ your game when something goes wrong.
 
 ## Download
 
-**Current version: [v0.9.0](https://github.com/Higher-dimentionalSemanticsFanatic/LinuxCPMX2077/releases/tag/v0.9.0)** (pre-release).
-Get the AppImage (`CPMX2077_0.9.0_amd64.AppImage`) from that page, make it
+**Current version: [v0.10.0](https://github.com/Higher-dimentionalSemanticsFanatic/LinuxCPMX2077/releases/tag/v0.10.0)** (pre-release).
+Get the AppImage (`CPMX2077_0.10.0_amd64.AppImage`) from that page, make it
 executable (`chmod +x`) and run it. `SHA256SUMS` on the same page lists the
 checksum of every file. A Windows installer
-(`CPMX2077_0.9.0_x64-setup.exe`) is built too; see
+(`CPMX2077_0.10.0_x64-setup.exe`) is built too; see
 [Windows](#windows-preview).
 
 - **New here?** Follow [Getting started](docs/getting-started.md): install,
