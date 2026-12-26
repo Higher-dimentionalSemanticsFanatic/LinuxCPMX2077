@@ -1166,12 +1166,25 @@
       "jac3km4/redscript",
       "psiberx/cp2077-archive-xl",
       "psiberx/cp2077-tweak-xl",
-      "psiberx/cp2077-codeware"
+      "psiberx/cp2077-codeware",
+      "cyb3rpsych0s1s/audioware",
+      "jackhumbert/cyberpunk2077-input-loader",
+      "jackhumbert/mod_settings",
+      "rayshader/cp2077-red-data",
+      "rayshader/cp2077-red-filesystem",
+      "rayshader/cp2077-red-httpclient",
+      "rayshader/cp2077-red-socket",
+      "ElysiumRL/CustomHackingSystem"
      ]
     },
     {
      "name": "Modder's resource",
      "about": "Resources and templates for mod authors.",
+     "repos": [
+      "psiberx/cp2077-red-hot-tools",
+      "justarandomguyintheinternet/CP77_entSpawner",
+      "justarandomguyintheinternet/CP77_removalEditor"
+     ],
      "words": [
       "resource",
       "modder",

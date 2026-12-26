@@ -1535,19 +1535,15 @@ struct PlannedFramework {
     name: &'static str,
 }
 
-/// GitHub frameworks to queue for `wanted`, each after what it needs; skips
+/// GitHub entries to queue for `wanted`, each after what it needs; skips
 /// requirements the game already has. An empty `wanted` means every core
-/// framework the game doesn't have yet (featured mods only when named).
+/// framework the game doesn't have yet (other entries only when named).
 #[tauri::command]
 async fn framework_plan(app: AppHandle, game_id: i64, wanted: Vec<String>) -> Result<Vec<PlannedFramework>> {
     blocking(move || {
         let state = app.state::<AppState>();
         let row = state.db.lock().unwrap().game(game_id)?;
-        let present: Vec<String> = game::detect_frameworks(std::path::Path::new(&row.path))
-            .into_iter()
-            .filter(|f| f.installed)
-            .map(|f| f.id)
-            .collect();
+        let present = sources::github::present_keys(std::path::Path::new(&row.path));
         let wanted = if wanted.is_empty() {
             let missing = sources::github::FEATURED
                 .iter()
