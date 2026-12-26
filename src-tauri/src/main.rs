@@ -8,10 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use cp2077mm_core::archive::Limits;
-use cp2077mm_core::db::{Db, DownloadRow, ModRow, NewMod};
+use cp2077mm_core::cleanup::{self, GameUpdate};
+use cp2077mm_core::db::{Db, DownloadRow, ModRow, NewMod, VersionChange};
 use cp2077mm_core::game::{self, GameInstall};
 use cp2077mm_core::fomod;
-use cp2077mm_core::install::{EnableReport, FomodInfo, InstallOptions, InstallReport, Installer, Prepared, VerifyReport, resolve_ci};
+use cp2077mm_core::install::{EnableReport, FomodInfo, InstallOptions, InstallReport, Installer, Prepared, UninstallReport, VerifyReport, resolve_ci};
 use cp2077mm_core::nexus::{self, NxmLink};
 use cp2077mm_core::nexus_browse::{self, Category, Collection, ModDetails, NexusRef, Page, Search};
 use cp2077mm_core::nexus_cache::RequestRecord;
@@ -48,6 +49,23 @@ struct AppState {
 struct DetectedGame {
     id: i64,
     install: GameInstall,
+    /// Set once, when the game updated since it was last seen.
+    update: Option<GameUpdate>,
+}
+
+/// Record a found install. When the game updated since it was last seen, what
+/// was generated for the old version is moved out.
+fn note_game(db: &Db, install: GameInstall) -> Result<DetectedGame> {
+    let (id, changed) = db.upsert_game_noting_update(&install)?;
+    game_updated(id, install, changed)
+}
+
+fn game_updated(id: i64, install: GameInstall, changed: Option<VersionChange>) -> Result<DetectedGame> {
+    let update = match changed {
+        Some((from, to)) => cleanup::after_game_update(&install.path, from, to, &paths::removed_dir()?),
+        None => None,
+    };
+    Ok(DetectedGame { id, install, update })
 }
 
 #[derive(Serialize, Clone)]
@@ -128,6 +146,7 @@ pub(crate) fn with_installer<T>(db: &Db, f: impl FnOnce(&Installer) -> Result<T>
         db,
         staging_root: paths::staging_dir()?,
         backups_root: paths::backups_dir()?,
+        removed_root: paths::removed_dir()?,
         limits: Limits::default(),
     };
     f(&inst)
@@ -180,13 +199,14 @@ async fn detect_games(app: AppHandle) -> Result<Vec<DetectedGame>> {
         let db = state.db.lock().unwrap();
         let mut out = Vec::new();
         for g in found {
-            out.push(DetectedGame { id: db.upsert_game(&g)?, install: g });
+            out.push(note_game(&db, g)?);
         }
         // Also report manually added installs that still exist.
         for row in db.games()? {
             if out.iter().all(|d| d.id != row.id)
                 && let Ok(g) = game::from_manual_path(&PathBuf::from(&row.path)) {
-                    out.push(DetectedGame { id: row.id, install: g });
+                    let changed = db.refresh_game_version(&row, &g)?;
+                    out.push(game_updated(row.id, g, changed)?);
                 }
         }
         Ok(out)
@@ -199,8 +219,8 @@ async fn add_game_path(app: AppHandle, path: String) -> Result<DetectedGame> {
     blocking(move || {
         let g = game::from_manual_path(&PathBuf::from(path))?;
         let state = app.state::<AppState>();
-        let id = state.db.lock().unwrap().upsert_game(&g)?;
-        Ok(DetectedGame { id, install: g })
+        let db = state.db.lock().unwrap();
+        note_game(&db, g)
     })
     .await
 }
@@ -865,16 +885,16 @@ async fn crash_analysis(app: AppHandle, game_id: i64) -> Result<cp2077mm_core::c
 }
 
 #[tauri::command]
-async fn uninstall_mod(app: AppHandle, mod_id: i64) -> Result<()> {
+async fn uninstall_mod(app: AppHandle, mod_id: i64) -> Result<UninstallReport> {
     blocking(move || {
         let state = app.state::<AppState>();
         let db = state.db.lock().unwrap();
         let m = db.get_mod(mod_id)?;
-        with_installer(&db, |i| i.uninstall(mod_id))?;
+        let report = with_installer(&db, |i| i.uninstall(mod_id))?;
         if m.source == cp2077mm_core::reshade::SOURCE {
             cp2077mm_core::reshade::after_uninstall(&db, &db.game(m.game_id)?)?;
         }
-        Ok(())
+        Ok(report)
     })
     .await
 }
@@ -907,6 +927,12 @@ async fn adopt_mods(app: AppHandle, game_id: i64, keys: Vec<String>) -> Result<V
 #[tauri::command]
 fn stored_copies_dir() -> Result<String> {
     Ok(paths::staging_dir()?.to_string_lossy().into_owned())
+}
+
+/// Folder that files taken out of the game folder go to, for the explainer.
+#[tauri::command]
+fn removed_files_dir() -> Result<String> {
+    Ok(paths::removed_dir()?.to_string_lossy().into_owned())
 }
 
 /// Open the folder holding a mod's stored copy.
@@ -1819,6 +1845,7 @@ fn main() {
             adopt_mods,
             open_stored_copy,
             stored_copies_dir,
+            removed_files_dir,
             disable_mod,
             enable_mod,
             analyze_game,
@@ -1900,6 +1927,7 @@ fn main() {
             modpacks_cmd::export_modlist,
             modpacks_cmd::import_modlist,
             modpacks_cmd::mod_dependencies,
+            modpacks_cmd::needed_by,
             modpacks_cmd::requirement_states,
             ultraplus_cmd::ultraplus_report,
             ultraplus_cmd::ultraplus_refresh,

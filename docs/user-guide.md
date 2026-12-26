@@ -71,7 +71,8 @@ authors describe, and remembers every file it put there.
 
 Uninstalling reverses step 3: the mod's files are removed, a file another
 mod had installed underneath comes back, and backed-up game files are
-restored.
+restored. It then takes out what the mod left behind (see
+[What uninstall removes](#what-uninstall-removes)).
 
 Installing another version of a mod you have replaces it in place: the old
 files come out, the new ones go in, and a disabled mod stays disabled. It
@@ -98,6 +99,12 @@ app, and a docked terminal fills whatever width you choose. Double-click
 the line to put it back to the default. With the line selected (Tab to
 it), the left and right arrow keys also resize it.
 
+- **Leftover Input Loader files** (Linux and Windows; only when
+  `engine/config/platform/pc/input_loader.ini` is in the game folder and
+  RED4ext or Input Loader is not) → **Remove** moves that file and the
+  merged button files in `r6/cache` out of the game folder. They point the
+  game at old button files that nothing rebuilds, for example after RED4ext
+  was deleted by hand. Input Loader writes new ones when it runs again.
 - **Linux setup items**: what mods need from Proton/Wine, each with a fix
   button and, after a fix, **Undo**. Every fix asks for confirmation first,
   and the app offers fixes on its own after you install a mod that needs one
@@ -234,13 +241,13 @@ removes it; the same buttons stay in the Game panel and Get mods.
 | Picture | The mod's thumbnail from its Nexus page, fetched once and saved in `~/.cache/cp2077-modmanager/thumbnails/` (Windows: `%LOCALAPPDATA%\cp2077-modmanager\thumbnails`), so the list shows it offline. Needs a connected Nexus account the first time; a plain box stands in for mods without a Nexus page or picture. Hidden when the window is narrower than 1400 px. The picture URL is checked against Nexus again after 30 days. |
 | **Name / Tags & category / Mod version / Source** | Click a heading to sort (*Tags & category* sorts by a mod's first tag, then its Nexus category). **Mod version** is the mod's own version (the game version is under **Installed on game**). A mod's tags show as chips: **+ Tag** (or **+** once it has one) adds one of your tags (see [Modpacks](#modpacks)), **×** on a chip takes it off. Dashed chips are suggested tags from the predefined tag set: click to add, **×** to dismiss. A mod can have any number of tags. The Nexus category is shown under them, behind a small Nexus Mods logo, so it isn't mistaken for a CPMX2077 tag. |
 | **Installed** | The date the mod went into this game (hover for the time). Click the heading to sort newest first, for example to find what was added before the game started crashing. For adopted mods (see [Not installed by CPMX2077](#not-installed-by-cpmx2077)) it is the date of their newest file. |
-| **Installed on game** | The game version when the mod went in. *game updated since* means the game has been patched since: red when an update or the patch-note check names the mod, plain when neither does (hover for both builds). A second badge comes from the [patch-note check](#patch-note-check): *updated before 2.1* (the mod's last update is older than that game patch; red for a warning), *predates game 2.31* (a core framework's file is older than a game patch and a newer release exists), *unlisted on Nexus*. Hover it for the details. |
+| **Installed on game** | The game version when the mod went in. *game updated since* means the game has been patched since: red when an update or the patch-note check names the mod, plain when neither does (hover for both builds). A second badge comes from the [patch-note check](#patch-note-check): *updated before 2.1* (the mod's last update is older than that game patch; red for a warning), *predates game 2.51* (a core framework's file is older than a game patch and a newer release exists), *unlisted on Nexus*. Hover it for the details. |
 | **Update to …** | Appears when a newer file is available. *Switch to stable …* appears when you run a pre-release and a stable release is out. |
 | **Mod page** | Opens the mod's page in **Get mods** (description, files, requirements), for mods from Nexus or GitHub. From there **Open on nexusmods.com** opens the website. Not shown for mods installed from an archive on disk. |
 | **Verify** | Re-hashes the mod's files and reports missing, edited or overridden ones. |
 | **Open stored copy** | Shown instead of **Verify** on a disabled mod. Opens the folder with the copy **Enabled** puts back (`~/.local/share/cp2077-modmanager/staging/<number>/`; Windows: `%APPDATA%\cp2077-modmanager\staging\<number>\`). |
 | **Enabled** switch | The slider next to **Uninstall**. Off disables a mod without uninstalling it: its files are removed from the game folder, game files it replaced are restored, and the copy CPMX2077 stored at install stays in its storage folder (see **Open stored copy**). On puts the files back from that copy, no download needed. Files the mod changed after install (its own settings) stay in the game. Disabled mods are left out of compatibility and crash checks. Hover the **Enabled** heading for the difference to **Uninstall**. |
-| **Uninstall** | Removes the mod and its stored copy and restores what it replaced. Files changed after install (the mod's own settings) stay in the game and are no longer tracked. The downloaded archive is not deleted: the confirmation names it, and **Install** on its row in [Downloads](#downloads) reinstalls the mod. |
+| **Uninstall** | Removes the mod and its stored copy, restores what it replaced, and takes out what it left behind (see [What uninstall removes](#what-uninstall-removes)). The confirmation lists the enabled mods that need this one. The downloaded archive is not deleted: the confirmation names it, and **Install** on its row in [Downloads](#downloads) reinstalls the mod. |
 
 **Enabled** vs **Uninstall**: switching **Enabled** off keeps the mod in the
 list with a stored copy, so it can come back without a download.
@@ -252,7 +259,43 @@ archive…** have no Downloads entry: the archive stays where you picked it,
 and **Install from archive…** reinstalls it.
 
 **What Enabled and Uninstall do**, under the list, opens the same
-explanation in the app, with the storage folder's full path.
+explanation in the app, with the folders' full paths.
+
+#### What uninstall removes
+
+- The files the mod installed. Backed-up game files and files of a mod
+  underneath come back.
+- Files the mod shipped that were changed since, such as edited settings.
+- Everything else in the mod's own folder: settings, databases and logs
+  written since install. A mod's own folder is its CET folder under
+  `bin/x64/plugins/cyber_engine_tweaks/mods/`, its plugin folder under
+  `red4ext/plugins/`, its REDmod folder under `mods/`, or its radio station.
+  Cyber Engine Tweaks, RED4ext and Input Loader also take their settings and
+  logs.
+- Files generated because of the mod. With **Input Loader** or **RED4ext**:
+  `input_loader.ini` and the merged button files in `r6/cache`. With
+  **redscript** or a REDmod mod: the compiled script cache `r6/cache/modded`.
+  The game and frameworks rebuild these at the next launch.
+
+The extra files are not deleted. They are moved to
+`~/.local/share/cp2077-modmanager/removed-files/<date> <mod name>/`
+(Windows: `%APPDATA%\cp2077-modmanager\removed-files\`) with the same
+paths they had in the game folder, so settings can be copied back. The
+message after uninstalling gives the folder. Delete it when you don't need
+it.
+
+Left in place:
+
+- A changed file that may be the game's own (outside the mod folders, and
+  either not a settings file or one the mod had replaced). The message names
+  it; **Verify integrity of game files** in Steam restores the original.
+- A folder that holds another installed mod's files: only this mod's own
+  files come out of it.
+- A folder that already held a different copy of the mod before it was
+  installed: that copy comes back.
+
+**Enabled** off removes generated files the same way, and keeps the mod's
+settings in the game.
 
 ### Not installed by CPMX2077
 
@@ -364,9 +407,9 @@ came from is lit. **‹ Board** goes back to the columns.
   - **Disable**: switches the selected enabled mods off.
   - **Add tag…** / **Remove tag…**: puts one of your tags on every selected
     mod, or takes it off (shown once you have tags).
-  - **Uninstall**: one confirmation lists every selected mod, then uninstalls
-    them, newest install first, so files one mod replaced are put back in
-    order.
+  - **Uninstall**: one confirmation lists every selected mod and the enabled
+    mods that need one of them, then uninstalls them, newest install first,
+    so files one mod replaced are put back in order.
   - **Clear selection**.
 - Changing the filter drops hidden mods from the selection, so an action only
   touches mods on screen.
@@ -507,7 +550,7 @@ show under **Known problems** in the Netrunner panel's
 
 The **Patch-note check** section (under Installed mods in the menu) compares
 each turned-on mod's **last update** with the game's official patch notes
-(cyberpunk.net), from Hotfix 1.04 to Patch 2.31. The list is built into the
+(cyberpunk.net), from Hotfix 1.04 to Patch 2.51. The list is built into the
 app; the line under the heading says when it was last compared with the
 official notes. The heading line counts the mods last updated before a game
 patch and the warnings, and shows the game version used (from the game's
@@ -534,13 +577,27 @@ without an update first:
 |---|---|
 | **Last update** | The date and where it came from. |
 | **Game patches since** | *before 2.1* is the first game patch released after the mod's last update; then how many patches came out since. **Patch 2.1 notes** opens that patch's official notes. |
-| Notes under it | *Game 2.0 reworked: …* (the mod is older than Update 2.0, which reworked perk trees, cyberware, the NCPD, vehicle combat and enemy scaling). *Possibly covered by game 2.1: …* (the mod's name or Nexus summary matches a feature that patch added, such as the NCART metro, Radioport, transmog, AutoDrive or the vignette toggle; some mods are matched by their Nexus id). *Installed file: …; Nexus page updated since* (check the mod for a newer file). *… file predates game 2.31* for core frameworks. *Nexus page status: removed* (or hidden). |
+| Notes under it | *Game 2.0 reworked: …* (the mod is older than Update 2.0, which reworked perk trees, cyberware, the NCPD, vehicle combat and enemy scaling). *Possibly covered by game 2.1: …* (the mod's name or Nexus summary matches a feature that patch added, such as the NCART metro, Radioport, transmog, AutoDrive or the vignette toggle; some mods are matched by their Nexus id). *Installed file: …; Nexus page updated since* (check the mod for a newer file). *… file predates game 2.51* for core frameworks. *Nexus page status: removed* (or hidden). |
 | **warning** | Mods with scripts, CET, plugins or TweakXL files last updated before Update 2.0, and core frameworks (Cyber Engine Tweaks, RED4ext, redscript, ArchiveXL, TweakXL, Codeware) whose installed file predates a game patch while a newer release exists. The modding wiki's rule: after a game update every core framework needs a release from after that update. |
 
 Mods updated after every game patch you have are folded under **Updated
-after game 2.31**. Mods without any date (installed from an archive on
+after game 2.51**. Mods without any date (installed from an archive on
 disk, or from a source without dates) are listed at the bottom as *Not
 checked*.
+
+### After a game update
+
+The first time CPMX2077 sees a new game version, it shows **Game updated**:
+
+- The compiled script cache (`r6/cache/modded`) and Input Loader's merged
+  button files are moved to the removed-files folder. They were built for the
+  old version, and are rebuilt at the next launch.
+- The installed frameworks are listed: each needs a release made for the new
+  version before the game starts with it. Run **Check for updates** under
+  **Installed mods**, or switch mods off with **Enabled**.
+
+Uninstalling a mod after an update doesn't put an older version's game file
+back over a newer one the update installed.
 
 ### ReShade
 
@@ -1578,6 +1635,7 @@ logs are only readable from a fixed list of known locations.
 | Downloads (default) | `~/.local/share/cp2077-modmanager/downloads/` |
 | Staged copies of mods | `~/.local/share/cp2077-modmanager/staging/` |
 | Backed-up game files | `~/.local/share/cp2077-modmanager/backups/` |
+| Files moved out of the game by uninstall, disable and game updates | `~/.local/share/cp2077-modmanager/removed-files/` |
 | Archive load order set in Netrunner | `archive/pc/mod/modlist.txt` in the game folder; a `modlist.txt` that was there before: `~/.local/share/cp2077-modmanager/backups/modlist-<game id>.txt` |
 | Linux setup records and backups | `~/.local/share/cp2077-modmanager/setup/<game>/` |
 | ReShade setups from reshade.me | `~/.local/share/cp2077-modmanager/reshade/` |

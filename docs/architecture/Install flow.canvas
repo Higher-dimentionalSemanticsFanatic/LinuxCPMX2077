@@ -92,7 +92,7 @@
 		{
 			"id": "gaps",
 			"type": "text",
-			"text": "## Known gaps\nmultiple wrappers, mixed layouts, `tools/` helper, same-name loose files, bare RED4ext/ASI plugins, RAR on Windows, uninstall leftovers\n\n[[Known gaps]]",
+			"text": "## Known gaps\nmultiple wrappers, mixed layouts, `tools/` helper, same-name loose files, bare RED4ext/ASI plugins, RAR on Windows, files outside a mod's own folder\n\n[[Known gaps]]",
 			"x": 560,
 			"y": 1560,
 			"width": 440,
@@ -131,7 +131,7 @@
 		{
 			"id": "deploy",
 			"type": "text",
-			"text": "## Deploy and record\n`staging/MOD_ID` · `resolve_ci` · inside game dir, no symlink · back up unowned originals to `backups/` · atomic copy · `mod_files` row with SHA-256\n\n[[Deploy and tracking]]",
+			"text": "## Deploy and record\n`staging/MOD_ID` · `resolve_ci` · inside game dir, no symlink · back up unowned originals to `backups/` (not a copy identical to the mod in a mod-only folder) · atomic copy · `mod_files` row with SHA-256\n\n[[Deploy and tracking]]",
 			"x": 0,
 			"y": 2260,
 			"width": 440,
@@ -141,7 +141,7 @@
 		{
 			"id": "rollback",
 			"type": "text",
-			"text": "### Rollback\nuninstall the half-installed mod; re-enable the old version when replacing",
+			"text": "### Rollback\ndiscard the half-installed mod; re-enable the old version when replacing",
 			"x": 560,
 			"y": 2300,
 			"width": 440,
@@ -170,7 +170,7 @@
 		{
 			"id": "later",
 			"type": "text",
-			"text": "### Later\n**Disable** / **Enable** / **Uninstall** / **Verify**: undeploy restores the next owner's copy or the backup; changed files are left in place\n**Adopt**: untracked game-folder mods get a stored copy and mod_files rows without a deploy\n\n[[Disable, enable, uninstall, verify]]",
+			"text": "### Later\n**Disable** / **Enable** / **Uninstall** / **Verify**: undeploy restores the next owner's copy or the backup. Disable leaves changed files in place; Uninstall moves them, the mod's runtime files and generated files to `removed-files/`. A game update moves generated files out\n**Adopt**: untracked game-folder mods get a stored copy and mod_files rows without a deploy\n\n[[Disable, enable, uninstall, verify]]",
 			"x": -560,
 			"y": 2600,
 			"width": 440,

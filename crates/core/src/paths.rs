@@ -40,6 +40,12 @@ pub fn staging_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// Files taken out of the game folder besides the ones a mod installed:
+/// settings and logs left by uninstalled mods, stale generated files.
+pub fn removed_dir() -> Result<PathBuf> {
+    Ok(data_dir()?.join("removed-files"))
+}
+
 /// Original game files that a mod overwrote, restored on uninstall.
 pub fn backups_dir() -> Result<PathBuf> {
     let dir = data_dir()?.join("backups");

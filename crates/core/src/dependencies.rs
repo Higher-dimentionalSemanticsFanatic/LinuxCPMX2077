@@ -295,6 +295,20 @@ pub fn resolve(
     out
 }
 
+/// Names of the enabled mods that need one of the mods in `removing` and
+/// aren't being removed with it.
+pub fn needed_by(mods: &[ModRow], resolved: &[ModDependencies], removing: &[i64]) -> Vec<String> {
+    let wanted: BTreeSet<i64> = resolved
+        .iter()
+        .filter(|d| removing.contains(&d.mod_id))
+        .flat_map(|d| d.required_by.iter().copied())
+        .collect();
+    mods.iter()
+        .filter(|m| m.enabled() && wanted.contains(&m.id) && !removing.contains(&m.id))
+        .map(|m| m.name.clone())
+        .collect()
+}
+
 /// Framework keys each installed mod's files use, from the compatibility
 /// index (mods not indexed yet are left out).
 pub fn detected_frameworks(db: &Db, mods: &[ModRow]) -> Result<HashMap<i64, BTreeSet<String>>> {

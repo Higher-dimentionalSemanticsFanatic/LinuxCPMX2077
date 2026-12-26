@@ -54,8 +54,7 @@ wrappers look like alternatives rather than parts.
 
 | # | Gap | Effect |
 |---|---|---|
-| 13 | Files a mod changed after install (its settings) are left in the game folder on **uninstall**, and the mod row is deleted, so nothing tracks them any more. | Leftover configs; a later install of the same mod sees them as "original game files" and backs them up |
-| 14 | Runtime files (`r6/cache/modded`, CET `db.sqlite3`/settings, `user.ini` written by tools) are never recorded. | Not removed on uninstall; not shown in File map |
+| 14 | Files written outside a mod's own folder that are not on the generated list (e.g. `r6/logs`, an `.ini` a tool writes, files a script mod writes elsewhere) are not recorded. | Stay after uninstall; not shown in File map |
 | 15 | FOMOD file conditions only report *Active* or *Missing*; *Inactive* is never returned. | An installer that checks for a disabled plugin file takes the *Missing* branch |
 
 ## Reported mods
@@ -68,4 +67,13 @@ row) explains it.
 
 ## Fixed
 
+- 2026-12-25, gap 13: uninstall left files changed after install (settings)
+  in the game and forgot them. They now move to the removed-files folder, as
+  do runtime files in the mod's own folders (gap 14, in part), Input Loader's
+  merged button files and the script cache.
+- 2026-12-25: a copy installed by hand, identical to the mod being installed,
+  was saved as an "original game file" and came back on uninstall.
+- 2026-12-25: after a game update, a second mod on a file the update had
+  replaced didn't back it up, and uninstalling both restored the old
+  version's file.
 - Separate files of one Nexus page (add-on packs, optional files) were grouped as versions of one mod in Downloads, named by the mod, and offered **Switch to this** over each other. Now `downloads::file_line` (update chain from `files_with_updates`) splits them, they are named by file title, and `game_versions::compare` pairs them by name.

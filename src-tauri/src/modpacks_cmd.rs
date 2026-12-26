@@ -336,6 +336,30 @@ pub async fn mod_dependencies(app: AppHandle, game_id: i64, refresh: bool) -> Re
     .await
 }
 
+/// The enabled mods that need one of `mod_ids`, to warn before uninstalling.
+/// Uses what is on disk and the saved Nexus requirements: no network.
+#[tauri::command]
+pub async fn needed_by(app: AppHandle, game_id: i64, mod_ids: Vec<i64>) -> Result<Vec<String>> {
+    blocking(move || {
+        let staging = paths::staging_dir()?;
+        with_db(&app, |db| {
+            let mods = db.mods(game_id)?;
+            for m in &mods {
+                if db.index_version(m.id)? != Some(analysis::SCANNER_VERSION) {
+                    analysis::index_mod(db, &staging, m.id)?;
+                }
+            }
+            let ids: Vec<i64> = mods.iter().filter_map(|m| m.nexus_mod_id).collect();
+            let (requirements, _) = dependencies::cached_requirements(db, &ids)?;
+            let detected = dependencies::detected_frameworks(db, &mods)?;
+            let has = dependencies::game_has(&PathBuf::from(db.game(game_id)?.path));
+            let resolved = dependencies::resolve(&mods, &requirements, &detected, &has);
+            Ok(dependencies::needed_by(&mods, &resolved, &mod_ids))
+        })
+    })
+    .await
+}
+
 /// Whether the user has each Nexus mod a mod page lists as a requirement.
 #[tauri::command]
 pub async fn requirement_states(app: AppHandle, game_id: i64, nexus_ids: Vec<i64>) -> Result<RequirementStates> {

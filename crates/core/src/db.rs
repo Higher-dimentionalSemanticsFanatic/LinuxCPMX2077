@@ -253,6 +253,9 @@ pub struct Db {
     pub conn: Connection,
 }
 
+/// The game versions before and after an update.
+pub type VersionChange = (Option<String>, Option<String>);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameRow {
     pub id: i64,
@@ -436,6 +439,12 @@ impl Db {
 
     /// Insert or refresh a game; returns its id.
     pub fn upsert_game(&self, g: &GameInstall) -> Result<i64> {
+        Ok(self.upsert_game_noting_update(g)?.0)
+    }
+
+    /// [`Db::upsert_game`], with the versions before and after when the game
+    /// updated since it was last seen (reported once).
+    pub fn upsert_game_noting_update(&self, g: &GameInstall) -> Result<(i64, Option<VersionChange>)> {
         let store = serde_json::to_value(&g.store)?.as_str().unwrap_or("manual").to_string();
         self.conn.execute(
             "INSERT INTO games (path, store, build_id, exe_file_version, exe_product_version)
@@ -457,8 +466,24 @@ impl Db {
             |r| r.get(0),
         )?;
         let version = g.exe_product_version.clone().or(g.exe_file_version.clone());
-        self.record_game_version(id, version.as_deref(), g.build_id.as_deref())?;
-        Ok(id)
+        let before = self.game_versions(id)?.pop();
+        let added = self.record_game_version(id, version.as_deref(), g.build_id.as_deref())?;
+        Ok((id, before.filter(|_| added).map(|b| (b.version, version))))
+    }
+
+    /// Re-read the version of a known install that detection doesn't list (one
+    /// added by hand), keeping its store and build id. Reports an update like
+    /// [`Db::upsert_game_noting_update`].
+    pub fn refresh_game_version(&self, row: &GameRow, g: &GameInstall) -> Result<Option<VersionChange>> {
+        self.conn.execute(
+            "UPDATE games SET exe_file_version = coalesce(?2, exe_file_version),
+               exe_product_version = coalesce(?3, exe_product_version), last_seen = datetime('now') WHERE id = ?1",
+            params![row.id, g.exe_file_version, g.exe_product_version],
+        )?;
+        let version = g.exe_product_version.clone().or(g.exe_file_version.clone());
+        let before = self.game_versions(row.id)?.pop();
+        let added = version.is_some() && self.record_game_version(row.id, version.as_deref(), row.build_id.as_deref())?;
+        Ok(before.filter(|_| added).map(|b| (b.version, version)))
     }
 
     /// Note the game's current version. When it differs from the last one
@@ -696,23 +721,45 @@ impl Db {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    pub fn add_backup(&self, game_id: i64, rel_path: &str, backup_path: &str, sha256: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR IGNORE INTO backups (game_id, rel_path, backup_path, sha256) VALUES (?1, ?2, ?3, ?4)",
+    /// Record the saved copy of the file a mod replaced at `rel_path`,
+    /// replacing any earlier record.
+    pub fn set_backup(&self, game_id: i64, rel_path: &str, backup_path: &str, sha256: &str) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM backups WHERE game_id = ?1 AND lower(rel_path) = lower(?2)", params![game_id, rel_path])?;
+        tx.execute(
+            "INSERT INTO backups (game_id, rel_path, backup_path, sha256) VALUES (?1, ?2, ?3, ?4)",
             params![game_id, rel_path, backup_path, sha256],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
-    pub fn take_backup(&self, game_id: i64, rel_path: &str) -> Result<Option<(String, String)>> {
-        let row: Option<(String, String)> = self
+    /// `(backup_path, sha256)` saved for `rel_path`.
+    pub fn backup(&self, game_id: i64, rel_path: &str) -> Result<Option<(String, String)>> {
+        Ok(self
             .conn
             .query_row(
                 "SELECT backup_path, sha256 FROM backups WHERE game_id = ?1 AND lower(rel_path) = lower(?2)",
                 params![game_id, rel_path],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
-            .optional()?;
+            .optional()?)
+    }
+
+    /// Whether a new game version was first seen after `time`.
+    pub fn game_updated_since(&self, game_id: i64, time: std::time::SystemTime) -> Result<bool> {
+        let unix = time.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM game_versions WHERE game_id = ?1 AND first_seen > datetime(?2, 'unixepoch')
+               AND id > (SELECT min(id) FROM game_versions WHERE game_id = ?1))",
+            params![game_id, unix],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// [`Db::backup`], forgetting the record.
+    pub fn take_backup(&self, game_id: i64, rel_path: &str) -> Result<Option<(String, String)>> {
+        let row = self.backup(game_id, rel_path)?;
         if row.is_some() {
             self.conn.execute(
                 "DELETE FROM backups WHERE game_id = ?1 AND lower(rel_path) = lower(?2)",

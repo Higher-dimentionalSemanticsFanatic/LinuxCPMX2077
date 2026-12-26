@@ -2,13 +2,14 @@
 //! files belong, check for conflicts, deploy with backups, and record every
 //! file's hash so the mod can be verified and cleanly removed later.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::activity::{self, Kind};
 use crate::archive::{self, Limits};
+use crate::cleanup::{self, Bin, Generator, OwnPath};
 use crate::db::{Db, GameRow, ModFile, ModRow, NewMod, STATUS_DISABLED, STATUS_ENABLED};
 use crate::fomod;
 use crate::hash;
@@ -491,7 +492,21 @@ pub struct Installer<'a> {
     pub db: &'a Db,
     pub staging_root: PathBuf,
     pub backups_root: PathBuf,
+    /// Where files taken out of the game folder besides a mod's own are kept
+    /// (see [`crate::cleanup`]).
+    pub removed_root: PathBuf,
     pub limits: Limits,
+}
+
+/// What an uninstall did besides removing the mod's own files.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct UninstallReport {
+    /// Files moved out of the game folder: settings and logs made there since
+    /// install, and files generated for the mod.
+    pub moved: usize,
+    pub moved_to: Option<String>,
+    /// Files left in the game folder because they may be the game's own.
+    pub left: Vec<String>,
 }
 
 #[derive(Default)]
@@ -723,7 +738,7 @@ impl Installer<'_> {
             Err(e) => {
                 // Roll back whatever was deployed.
                 activity::record(Kind::Error, format!("Installing {} failed, rolling back: {e}", meta.name));
-                let _ = self.uninstall(mod_id);
+                let _ = self.discard_failed(game, mod_id);
                 Err(e)
             }
         }
@@ -743,7 +758,7 @@ impl Installer<'_> {
         }
         match self.finish(game, p, opts) {
             Ok(mut r) => {
-                self.uninstall(old)?;
+                self.retire(game, old)?;
                 r.replaced = Some(match &old_mod.version {
                     Some(v) if !v.is_empty() => format!("{} {v}", old_mod.name),
                     _ => old_mod.name.clone(),
@@ -832,6 +847,7 @@ impl Installer<'_> {
 
     fn deploy(&self, game: &GameRow, game_dir: &Path, mod_id: i64, stage_dir: &Path, plan: &Plan) -> Result<Vec<String>> {
         let mut backed_up = Vec::new();
+        let mut bin = Bin::new(&self.removed_root, &format!("replaced by {}", self.db.get_mod(mod_id)?.name));
         for f in &plan.files {
             let src = stage_dir.join(&f.staged);
             let dst = resolve_ci(game_dir, &f.target);
@@ -843,15 +859,18 @@ impl Installer<'_> {
             }
             let sha = hash::sha256_file(&src)?;
             if dst.is_file() {
-                let owned = !self.db.owners_of(game.id, &f.target, mod_id)?.is_empty();
-                if !owned {
-                    // An original game file (or something we didn't install):
-                    // keep a copy so uninstall restores it.
-                    let cur_sha = hash::sha256_file(&dst)?;
-                    let backup = self.backups_root.join(game.id.to_string()).join(&f.target);
-                    atomic_copy(&dst, &backup)?;
-                    activity::record_path(Kind::Backup, format!("Saved the original {} to", f.target), &backup);
-                    self.db.add_backup(game.id, &f.target, &backup.to_string_lossy(), &cur_sha)?;
+                let cur_sha = hash::sha256_file(&dst)?;
+                let owners = self.db.owners_of(game.id, &f.target, mod_id)?;
+                let mod_only = cleanup::is_mod_only(&f.target);
+                // Another mod's copy needs no backup. Where the game has files
+                // of its own, anything else there is one (an update can put it
+                // back over a mod's).
+                let owned = owners.iter().any(|o| o.sha256 == cur_sha) || (mod_only && !owners.is_empty());
+                // The same bytes where only mods put files are this mod, put
+                // there some other way: saving them as the original would put
+                // the mod back on uninstall.
+                let same = mod_only && cur_sha == sha;
+                if !owned && !same && self.back_up(game, &f.target, &dst, &cur_sha, &mut bin)? {
                     backed_up.push(f.target.clone());
                 }
             }
@@ -888,7 +907,6 @@ impl Installer<'_> {
                 // itself (configs); either way not ours to delete.
                 let other = self.db.owners_of(game.id, &f.rel_path, mod_id)?.iter().any(|o| o.sha256 == cur);
                 if !other {
-                    activity::record_path(Kind::Info, "Left in place: changed after install", &dst);
                     kept.push((f.rel_path.clone(), cur));
                 }
                 continue;
@@ -903,32 +921,215 @@ impl Installer<'_> {
                     continue;
                 }
             }
-            if let Some((backup, _)) = self.db.take_backup(game.id, &f.rel_path)? {
-                atomic_copy(Path::new(&backup), &dst)?;
-                let _ = std::fs::remove_file(&backup);
-                activity::record_path(Kind::Restore, "Put back the original game file", &dst);
-            } else {
-                remove_empty_parents(&dst, &game_dir);
-            }
+            self.put_back_original(game, &f.rel_path, &f.sha256, &dst)?;
         }
         Ok(kept)
     }
 
-    /// Remove a mod's files from the game and forget the mod.
-    pub fn uninstall(&self, mod_id: i64) -> Result<()> {
-        let m = self.db.get_mod(mod_id)?;
-        if m.enabled() {
-            let game = self.db.game(m.game_id)?;
-            self.undeploy(&game, mod_id)?;
+    /// Save the file at `dst` before a mod replaces it. Returns whether it is
+    /// now the saved original. An original saved earlier stays unless the game
+    /// updated since: what is there now is then an edited copy, and goes to
+    /// the removed files.
+    fn back_up(&self, game: &GameRow, rel: &str, dst: &Path, sha: &str, bin: &mut Bin) -> Result<bool> {
+        if !cleanup::is_mod_only(rel)
+            && let Some((old, _)) = self.db.backup(game.id, rel)?
+            && let Ok(made) = std::fs::metadata(&old).and_then(|m| m.modified())
+            && !self.db.game_updated_since(game.id, made)?
+        {
+            bin.copy(dst, rel)?;
+            return Ok(false);
         }
-        self.db.delete_mod(mod_id)?;
-        let stage = self.staging_root.join(mod_id.to_string());
+        let backup = self.backups_root.join(game.id.to_string()).join(rel);
+        atomic_copy(dst, &backup)?;
+        activity::record_path(Kind::Backup, format!("Saved the original {rel} to"), &backup);
+        self.db.set_backup(game.id, rel, &backup.to_string_lossy(), sha)?;
+        Ok(true)
+    }
+
+    /// After a mod's file left `dst`: put back what it replaced, if anything.
+    fn put_back_original(&self, game: &GameRow, rel: &str, mod_sha: &str, dst: &Path) -> Result<()> {
+        let game_dir = PathBuf::from(&game.path);
+        if let Some((backup, sha)) = self.db.take_backup(game.id, rel)? {
+            // An identical copy saved where only mods put files is the mod
+            // itself (from an earlier install), not something to restore.
+            let is_the_mod = sha == mod_sha && cleanup::is_mod_only(rel);
+            if !is_the_mod {
+                atomic_copy(Path::new(&backup), dst)?;
+                activity::record_path(Kind::Restore, "Put back the original game file", dst);
+            }
+            let _ = std::fs::remove_file(&backup);
+            if !is_the_mod {
+                return Ok(());
+            }
+        }
+        cleanup::prune_parents(dst, &game_dir);
+        Ok(())
+    }
+
+    /// Remove a mod and forget it. Its files go, along with whatever it left
+    /// behind: files changed or created since install and files generated for
+    /// it are moved to the removed-files folder.
+    pub fn uninstall(&self, mod_id: i64) -> Result<UninstallReport> {
+        let m = self.db.get_mod(mod_id)?;
+        let game = self.db.game(m.game_id)?;
+        let game_dir = PathBuf::from(&game.path);
+        let files = self.db.mod_files(mod_id)?;
+        let mut report = UninstallReport::default();
+        let mut bin = Bin::new(&self.removed_root, &m.name);
+        // Worked out first: undeploying uses up the backups.
+        let own = self.own_folders_to_empty(&game, &m, &files)?;
+        let changed = if m.enabled() { self.undeploy(&game, mod_id)? } else { self.db.kept_files(mod_id)? };
+        for (rel, sha) in &changed {
+            let Some(f) = files.iter().find(|f| &f.rel_path == rel) else { continue };
+            self.take_out_changed(&game, mod_id, f, sha, &mut bin, &mut report)?;
+        }
+        for o in &own {
+            bin.take(&game_dir, &o.path, o.skip)?;
+        }
+        self.clear_generated(&game, mod_id, &files, &mut bin)?;
+        report.moved = bin.count;
+        report.moved_to = bin.dir().map(|d| d.to_string_lossy().into_owned());
+        self.forget(&m)?;
+        activity::record(Kind::Info, format!("Uninstalled {}", m.name));
+        Ok(report)
+    }
+
+    /// The mod's own folders (see [`cleanup::own_paths`]) to empty when it is
+    /// uninstalled: not shared with another installed mod, and not there
+    /// before this mod was.
+    fn own_folders_to_empty(&self, game: &GameRow, m: &ModRow, files: &[ModFile]) -> Result<Vec<OwnPath>> {
+        let game_dir = PathBuf::from(&game.path);
+        let kept: HashMap<String, String> = self.db.kept_files(m.id)?.into_iter().collect();
+        let mut others = Vec::new();
+        for o in self.db.mods(game.id)?.into_iter().filter(|o| o.id != m.id) {
+            others.extend(self.db.mod_files(o.id)?);
+        }
+        let mut out = Vec::new();
+        for own in cleanup::own_paths(files.iter().map(|f| f.rel_path.as_str())) {
+            let Some(marker) = files.iter().find(|f| f.rel_path == own.marker) else { continue };
+            if others.iter().any(|f| own.covers(&f.rel_path)) {
+                activity::record(Kind::Info, format!("{} holds another mod's files: only {}'s own are removed", own.path, m.name));
+                continue;
+            }
+            // Another copy was there before and comes back on uninstall.
+            if self.db.backup(game.id, &marker.rel_path)?.is_some_and(|(_, sha)| sha != marker.sha256) {
+                continue;
+            }
+            // A disabled mod's files are already out: a different marker
+            // there now was put in by someone else since.
+            if !m.enabled() {
+                let dst = resolve_ci(&game_dir, &marker.rel_path);
+                if dst.is_file() && kept.get(&marker.rel_path) != Some(&hash::sha256_file(&dst)?) {
+                    continue;
+                }
+            }
+            out.push(own);
+        }
+        Ok(out)
+    }
+
+    /// A file the mod shipped that changed since install. Moved out, unless it
+    /// may be the game's own file (patched or replaced by an update).
+    fn take_out_changed(&self, game: &GameRow, mod_id: i64, f: &ModFile, sha: &str, bin: &mut Bin, report: &mut UninstallReport) -> Result<()> {
+        let game_dir = PathBuf::from(&game.path);
+        let dst = resolve_ci(&game_dir, &f.rel_path);
+        if !dst.starts_with(&game_dir) || !dst.is_file() || hash::sha256_file(&dst)? != sha {
+            return Ok(());
+        }
+        if !self.db.owners_of(game.id, &f.rel_path, mod_id)?.is_empty() {
+            return Ok(());
+        }
+        let replaced_a_file = self.db.backup(game.id, &f.rel_path)?.is_some();
+        if !cleanup::is_mod_only(&f.rel_path) && (replaced_a_file || !cleanup::is_settings_file(&f.rel_path)) {
+            activity::record_path(Kind::Info, "Left in place: changed after install, may be the game's own", &dst);
+            report.left.push(f.rel_path.clone());
+            return Ok(());
+        }
+        bin.take(&game_dir, &f.rel_path, None)?;
+        self.put_back_original(game, &f.rel_path, &f.sha256, &dst)
+    }
+
+    /// Take out files generated because of this mod (merged button files, the
+    /// compiled script cache), which would otherwise stay in use.
+    fn clear_generated(&self, game: &GameRow, mod_id: i64, files: &[ModFile], bin: &mut Bin) -> Result<()> {
+        let game_dir = PathBuf::from(&game.path);
+        let mine = Generator::in_files(files.iter().map(|f| f.rel_path.as_str()));
+        if mine.is_empty() {
+            return Ok(());
+        }
+        let mut elsewhere = BTreeSet::new();
+        for o in self.db.mods(game.id)?.into_iter().filter(|o| o.id != mod_id && o.enabled()) {
+            elsewhere.extend(Generator::in_files(self.db.mod_files(o.id)?.iter().map(|f| f.rel_path.as_str())));
+        }
+        for g in mine {
+            if g.shared() && elsewhere.contains(&g) {
+                continue;
+            }
+            for rel in g.files() {
+                if self.db.owners_of(game.id, rel, mod_id)?.is_empty() {
+                    bin.take(&game_dir, rel, None)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Delete the mod's record and stored copy.
+    fn forget(&self, m: &ModRow) -> Result<()> {
+        self.db.delete_mod(m.id)?;
+        let stage = self.staging_root.join(m.id.to_string());
         if stage.exists() {
             std::fs::remove_dir_all(&stage)?;
             activity::record_path(Kind::Delete, "Deleted the stored copy", &stage);
         }
-        activity::record(Kind::Info, format!("Uninstalled {}", m.name));
         Ok(())
+    }
+
+    /// Undo an install that failed partway: only what it copied comes out.
+    fn discard_failed(&self, game: &GameRow, mod_id: i64) -> Result<()> {
+        let m = self.db.get_mod(mod_id)?;
+        self.undeploy(game, mod_id)?;
+        self.forget(&m)
+    }
+
+    /// Drop the old version after its update went in. Settings it left behind
+    /// that the new version replaced are kept with the removed files, not as
+    /// "original game files", and folders the new version doesn't use are
+    /// emptied.
+    fn retire(&self, game: &GameRow, old: i64) -> Result<()> {
+        let m = self.db.get_mod(old)?;
+        let game_dir = PathBuf::from(&game.path);
+        let files = self.db.mod_files(old)?;
+        let own = self.own_folders_to_empty(game, &m, &files)?;
+        let mut bin = Bin::new(&self.removed_root, &format!("{} (old version)", m.name));
+        let mut new_own = Vec::new();
+        for o in self.db.mods(game.id)?.into_iter().filter(|o| o.id != old) {
+            new_own.extend(cleanup::own_paths(self.db.mod_files(o.id)?.iter().map(|f| f.rel_path.as_str())));
+        }
+        let mut tidy = || -> Result<()> {
+            for (rel, sha) in self.db.kept_files(old)? {
+                if let Some((backup, saved)) = self.db.backup(game.id, &rel)?
+                    && saved == sha
+                    && Path::new(&backup).is_file()
+                {
+                    bin.move_file(Path::new(&backup), &rel)?;
+                    self.db.take_backup(game.id, &rel)?;
+                } else if let Some(f) = files.iter().find(|f| f.rel_path == rel)
+                    && !new_own.iter().any(|o| o.covers(&rel))
+                {
+                    self.take_out_changed(game, old, f, &sha, &mut bin, &mut UninstallReport::default())?;
+                }
+            }
+            for o in &own {
+                bin.take(&game_dir, &o.path, o.skip)?;
+            }
+            Ok(())
+        };
+        // The new version is in: a file that can't be moved stays where it is.
+        if let Err(e) = tidy() {
+            activity::record(Kind::Error, format!("Could not clear everything the old {} left: {e}", m.name));
+        }
+        self.forget(&m)
     }
 
     /// Take a mod out of the game but keep its staged copy so it can be
@@ -945,6 +1146,13 @@ impl Installer<'_> {
         match self.undeploy(&game, mod_id) {
             Ok(kept) => {
                 self.db.set_kept_files(mod_id, &kept)?;
+                for (rel, _) in &kept {
+                    activity::record_path(Kind::Info, "Left in place: changed after install", &resolve_ci(Path::new(&game.path), rel));
+                }
+                let mut bin = Bin::new(&self.removed_root, &m.name);
+                if let Err(e) = self.db.mod_files(mod_id).and_then(|files| self.clear_generated(&game, mod_id, &files, &mut bin)) {
+                    log::warn!("could not clear files generated for {}: {e}", m.name);
+                }
                 activity::record(Kind::Info, format!("Disabled {} ({} files left in place)", m.name, kept.len()));
                 Ok(kept.into_iter().map(|(p, _)| p).collect())
             }
@@ -1036,20 +1244,6 @@ impl Installer<'_> {
             }
         }
         Ok(r)
-    }
-}
-
-fn remove_empty_parents(file: &Path, stop: &Path) {
-    let mut dir = file.parent();
-    while let Some(d) = dir {
-        if d == stop || !d.starts_with(stop) {
-            break;
-        }
-        // Only removes empty dirs; stops at the first non-empty one.
-        if std::fs::remove_dir(d).is_err() {
-            break;
-        }
-        dir = d.parent();
     }
 }
 
@@ -1194,6 +1388,7 @@ mod tests {
             db: &f.db,
             staging_root: f.root.join("staging"),
             backups_root: f.root.join("backups"),
+            removed_root: f.root.join("removed"),
             limits: Limits::default(),
         };
         let game_dir = PathBuf::from(&f.game.path);
@@ -1242,6 +1437,240 @@ mod tests {
         assert!(f.db.mods(f.game.id).unwrap().is_empty());
     }
 
+    fn installer(f: &Fixture) -> Installer<'_> {
+        Installer {
+            db: &f.db,
+            staging_root: f.root.join("staging"),
+            backups_root: f.root.join("backups"),
+            removed_root: f.root.join("removed"),
+            limits: Limits::default(),
+        }
+    }
+
+    fn add(inst: &Installer, f: &Fixture, name: &str, entries: &[(&str, &[u8])]) -> InstallReport {
+        let zip = f.root.join(format!("{name}.zip"));
+        zip_with(&zip, entries);
+        let mut opts = meta(name);
+        opts.overwrite = true;
+        inst.install(&f.game, &zip, opts).unwrap()
+    }
+
+    fn put(f: &Fixture, rel: &str, data: &[u8]) {
+        let p = PathBuf::from(&f.game.path).join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, data).unwrap();
+    }
+
+    fn read(f: &Fixture, rel: &str) -> Option<Vec<u8>> {
+        std::fs::read(PathBuf::from(&f.game.path).join(rel)).ok()
+    }
+
+    /// The game dir's files, without the fixture's two vanilla ones.
+    fn modded_files(f: &Fixture) -> Vec<String> {
+        fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                if e.path().is_dir() {
+                    walk(&e.path(), base, out);
+                } else {
+                    out.push(e.path().strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        let base = PathBuf::from(&f.game.path);
+        let mut out = Vec::new();
+        walk(&base, &base, &mut out);
+        out.retain(|p| p != "bin/x64/Cyberpunk2077.exe" && p != "engine/config/base.ini");
+        out.sort();
+        out
+    }
+
+    const CET: &str = "bin/x64/plugins/cyber_engine_tweaks/mods";
+
+    #[test]
+    fn uninstall_takes_out_what_the_mod_made_since() {
+        let f = fixture();
+        let inst = installer(&f);
+        let r = add(&inst, &f, "HUD", &[
+            (&format!("{CET}/HUD/init.lua"), b"lua"),
+            (&format!("{CET}/HUD/settings.json"), b"default"),
+            ("red4ext/plugins/HUD/HUD.dll", b"dll"),
+        ]);
+        put(&f, &format!("{CET}/HUD/settings.json"), b"edited");
+        put(&f, &format!("{CET}/HUD/db.sqlite3"), b"db");
+        put(&f, &format!("{CET}/HUD/data/cache.bin"), b"cache");
+        put(&f, "red4ext/plugins/HUD/HUD.log", b"log");
+
+        let u = inst.uninstall(r.mod_id).unwrap();
+        assert_eq!(modded_files(&f), Vec::<String>::new());
+        assert!(u.left.is_empty());
+        assert_eq!(u.moved, 4);
+        let kept = PathBuf::from(u.moved_to.unwrap());
+        assert_eq!(std::fs::read(kept.join(format!("{CET}/HUD/settings.json"))).unwrap(), b"edited");
+        assert!(kept.join("red4ext/plugins/HUD/HUD.log").is_file());
+        assert!(kept.starts_with(f.root.join("removed")));
+    }
+
+    #[test]
+    fn a_shared_folder_loses_only_the_mods_own_files() {
+        let f = fixture();
+        let inst = installer(&f);
+        let host = add(&inst, &f, "Host", &[(&format!("{CET}/Host/init.lua"), b"host")]);
+        let addon = add(&inst, &f, "Addon", &[(&format!("{CET}/Host/addons/a.lua"), b"addon")]);
+        put(&f, &format!("{CET}/Host/db.sqlite3"), b"db");
+        // The add-on doesn't own the folder it went into.
+        inst.uninstall(addon.mod_id).unwrap();
+        assert_eq!(modded_files(&f), [format!("{CET}/Host/db.sqlite3"), format!("{CET}/Host/init.lua")]);
+        add(&inst, &f, "Addon", &[(&format!("{CET}/Host/addons/a.lua"), b"addon")]);
+        // Nor is it emptied while another mod's files are in it.
+        inst.uninstall(host.mod_id).unwrap();
+        assert_eq!(modded_files(&f), [format!("{CET}/Host/addons/a.lua"), format!("{CET}/Host/db.sqlite3")]);
+    }
+
+    #[test]
+    fn a_copy_installed_by_hand_does_not_come_back() {
+        let f = fixture();
+        let inst = installer(&f);
+        put(&f, "archive/pc/mod/a.archive", b"same");
+        put(&f, &format!("{CET}/M/init.lua"), b"lua");
+        put(&f, &format!("{CET}/M/db.sqlite3"), b"db");
+        let r = add(&inst, &f, "M", &[("archive/pc/mod/a.archive", b"same"), (&format!("{CET}/M/init.lua"), b"lua")]);
+        assert!(r.backed_up_game_files.is_empty());
+        inst.uninstall(r.mod_id).unwrap();
+        assert_eq!(modded_files(&f), Vec::<String>::new());
+
+        // A different copy is what the install replaced: it comes back, and
+        // its folder is left as it was.
+        put(&f, &format!("{CET}/M/init.lua"), b"older");
+        put(&f, &format!("{CET}/M/db.sqlite3"), b"db");
+        let r = add(&inst, &f, "M2", &[(&format!("{CET}/M/init.lua"), b"lua")]);
+        inst.uninstall(r.mod_id).unwrap();
+        assert_eq!(read(&f, &format!("{CET}/M/init.lua")).unwrap(), b"older");
+        assert_eq!(read(&f, &format!("{CET}/M/db.sqlite3")).unwrap(), b"db");
+    }
+
+    #[test]
+    fn input_loader_files_go_with_it_or_with_red4ext() {
+        let f = fixture();
+        let inst = installer(&f);
+        let red4ext = add(&inst, &f, "RED4ext", &[("red4ext/RED4ext.dll", b"r4"), ("bin/x64/winmm.dll", b"w")]);
+        let loader = add(&inst, &f, "Input Loader", &[("red4ext/plugins/input_loader/input_loader.dll", b"il")]);
+        let generated = |f: &Fixture| {
+            for p in cleanup::INPUT_LOADER_FILES {
+                put(f, p, b"merged");
+            }
+        };
+        // Switching RED4ext off leaves nothing to rebuild the merged files.
+        generated(&f);
+        inst.disable(red4ext.mod_id).unwrap();
+        assert_eq!(modded_files(&f), ["red4ext/plugins/input_loader/input_loader.dll"]);
+        inst.enable(red4ext.mod_id, false).unwrap();
+        generated(&f);
+        inst.uninstall(loader.mod_id).unwrap();
+        assert_eq!(modded_files(&f), ["bin/x64/winmm.dll", "red4ext/RED4ext.dll"]);
+        put(&f, "red4ext/logs/red4ext.log", b"log");
+        inst.uninstall(red4ext.mod_id).unwrap();
+        assert_eq!(modded_files(&f), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_script_cache_goes_with_redscript_and_redmods() {
+        let f = fixture();
+        let inst = installer(&f);
+        let a = add(&inst, &f, "A", &[("mods/A/info.json", b"a"), ("mods/A/scripts/a.script", b"s")]);
+        let _b = add(&inst, &f, "B", &[("mods/B/info.json", b"b"), ("mods/B/scripts/b.script", b"s")]);
+        let tweak = add(&inst, &f, "T", &[("r6/tweaks/T/t.yaml", b"t")]);
+        put(&f, "r6/cache/modded/final.redscripts", b"compiled");
+        inst.uninstall(tweak.mod_id).unwrap();
+        assert!(read(&f, "r6/cache/modded/final.redscripts").is_some());
+        inst.uninstall(a.mod_id).unwrap();
+        assert!(read(&f, "r6/cache/modded/final.redscripts").is_none());
+    }
+
+    fn second_version_of_the_game(f: &Fixture) {
+        // The fixture's backups and first version are in this same second.
+        for e in std::fs::read_dir(f.root.join("backups").join(f.game.id.to_string()).join("engine/config")).unwrap().flatten() {
+            let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+            std::fs::File::options().write(true).open(e.path()).unwrap().set_modified(past).unwrap();
+        }
+        assert!(f.db.record_game_version(f.game.id, Some("2.5"), Some("2")).unwrap());
+    }
+
+    #[test]
+    fn a_game_update_does_not_bring_old_game_files_back() {
+        let f = fixture();
+        let inst = installer(&f);
+        let a = add(&inst, &f, "A", &[("engine/config/base.ini", b"from-a")]);
+        second_version_of_the_game(&f);
+        // The update puts its own file over A's; then B goes on top.
+        put(&f, "engine/config/base.ini", b"vanilla 2.5");
+        let b = add(&inst, &f, "B", &[("engine/config/base.ini", b"from-b")]);
+        assert_eq!(b.backed_up_game_files, ["engine/config/base.ini"]);
+        inst.uninstall(b.mod_id).unwrap();
+        inst.uninstall(a.mod_id).unwrap();
+        assert_eq!(read(&f, "engine/config/base.ini").unwrap(), b"vanilla 2.5");
+    }
+
+    #[test]
+    fn an_edited_game_file_keeps_the_saved_original() {
+        let f = fixture();
+        let inst = installer(&f);
+        let a = add(&inst, &f, "A", &[("engine/config/base.ini", b"from-a")]);
+        put(&f, "engine/config/base.ini", b"edited");
+        let b = add(&inst, &f, "B", &[("engine/config/base.ini", b"from-b")]);
+        assert!(b.backed_up_game_files.is_empty());
+        let saved: Vec<_> = std::fs::read_dir(f.root.join("removed")).unwrap().flatten().collect();
+        assert_eq!(std::fs::read(saved[0].path().join("engine/config/base.ini")).unwrap(), b"edited");
+        inst.uninstall(b.mod_id).unwrap();
+        inst.uninstall(a.mod_id).unwrap();
+        assert_eq!(read(&f, "engine/config/base.ini").unwrap(), b"vanilla");
+
+        // A changed file that may be the game's own stays.
+        let c = add(&inst, &f, "C", &[("engine/config/base.ini", b"from-c")]);
+        put(&f, "engine/config/base.ini", b"patched");
+        let u = inst.uninstall(c.mod_id).unwrap();
+        assert_eq!(u.left, ["engine/config/base.ini"]);
+        assert_eq!(read(&f, "engine/config/base.ini").unwrap(), b"patched");
+    }
+
+    #[test]
+    fn updating_then_uninstalling_leaves_nothing() {
+        let f = fixture();
+        let inst = installer(&f);
+        let cfg = format!("{CET}/M/config.json");
+        add(&inst, &f, "M 1.0", &[(&format!("{CET}/M/init.lua"), b"v1"), (&cfg, b"default"), ("r6/tweaks/M/old.yaml", b"o")]);
+        put(&f, &cfg, b"mine");
+        put(&f, "r6/tweaks/M/old.yaml", b"mine too");
+        let zip = f.root.join("m2.zip");
+        zip_with(&zip, &[(&format!("{CET}/M/init.lua"), b"v2"), (&cfg, b"default")]);
+        let p = inst.prepare(&f.game, &zip).unwrap();
+        let r = inst.finish_auto(&f.game, &p, meta("M 2.0")).unwrap();
+        assert!(r.replaced.is_some());
+        // The new version doesn't read the old tweak.
+        assert!(read(&f, "r6/tweaks/M/old.yaml").is_none());
+        inst.uninstall(r.mod_id).unwrap();
+        assert_eq!(modded_files(&f), Vec::<String>::new());
+    }
+
+    #[test]
+    fn uninstalling_a_disabled_mod_takes_its_leftovers_only() {
+        let f = fixture();
+        let inst = installer(&f);
+        let r = add(&inst, &f, "M", &[(&format!("{CET}/M/init.lua"), b"lua")]);
+        put(&f, &format!("{CET}/M/db.sqlite3"), b"db");
+        inst.disable(r.mod_id).unwrap();
+        assert_eq!(modded_files(&f), [format!("{CET}/M/db.sqlite3")]);
+        // Put back by hand since: not this entry's to remove.
+        put(&f, &format!("{CET}/M/init.lua"), b"by hand");
+        inst.uninstall(r.mod_id).unwrap();
+        assert_eq!(modded_files(&f).len(), 2);
+
+        std::fs::remove_file(PathBuf::from(&f.game.path).join(format!("{CET}/M/init.lua"))).unwrap();
+        let r = add(&inst, &f, "M", &[(&format!("{CET}/M/init.lua"), b"lua")]);
+        inst.disable(r.mod_id).unwrap();
+        inst.uninstall(r.mod_id).unwrap();
+        assert_eq!(modded_files(&f), Vec::<String>::new());
+    }
+
     #[test]
     fn installs_fomod_with_choices() {
         let f = fixture();
@@ -1249,6 +1678,7 @@ mod tests {
             db: &f.db,
             staging_root: f.root.join("staging"),
             backups_root: f.root.join("backups"),
+            removed_root: f.root.join("removed"),
             limits: Limits::default(),
         };
         let xml = br#"<config><moduleName>Fancy Textures</moduleName>
@@ -1312,6 +1742,7 @@ mod tests {
             db: &f.db,
             staging_root: f.root.join("staging"),
             backups_root: f.root.join("backups"),
+            removed_root: f.root.join("removed"),
             limits: Limits::default(),
         };
         let a = f.root.join("tones.zip");
@@ -1340,6 +1771,7 @@ mod tests {
             db: &f.db,
             staging_root: f.root.join("staging"),
             backups_root: f.root.join("backups"),
+            removed_root: f.root.join("removed"),
             limits: Limits::default(),
         };
         let a = f.root.join("a.zip");
@@ -1361,6 +1793,7 @@ mod tests {
             db: &f.db,
             staging_root: f.root.join("staging"),
             backups_root: f.root.join("backups"),
+            removed_root: f.root.join("removed"),
             limits: Limits::default(),
         };
         let game_dir = PathBuf::from(&f.game.path);
@@ -1445,6 +1878,7 @@ mod tests {
             db: &f.db,
             staging_root: f.root.join("staging"),
             backups_root: f.root.join("backups"),
+            removed_root: f.root.join("removed"),
             limits: Limits::default(),
         };
         let game_dir = PathBuf::from(&f.game.path);
@@ -1486,6 +1920,7 @@ mod tests {
             db: &f.db,
             staging_root: f.root.join("staging"),
             backups_root: f.root.join("backups"),
+            removed_root: f.root.join("removed"),
             limits: Limits::default(),
         };
         let game_dir = PathBuf::from(&f.game.path);
@@ -1586,6 +2021,7 @@ mod tests {
             db: &f.db,
             staging_root: f.root.join("staging"),
             backups_root: f.root.join("backups"),
+            removed_root: f.root.join("removed"),
             limits: Limits::default(),
         };
         let a = f.root.join("a.zip");

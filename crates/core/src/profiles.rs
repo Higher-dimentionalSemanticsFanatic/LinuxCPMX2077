@@ -482,7 +482,7 @@ mod tests {
         let root = tmp.path();
         let db = Db::open_in_memory().unwrap();
         let g = game(&db, root.join("game"));
-        let inst = Installer { db: &db, staging_root: root.join("staging"), backups_root: root.join("backups"), limits: Limits::default() };
+        let inst = Installer { db: &db, staging_root: root.join("staging"), backups_root: root.join("backups"), removed_root: root.join("removed"), limits: Limits::default() };
         let a = install(&inst, &g, root, "A", Some(1), "main");
         let a_opt = install(&inst, &g, root, "A", Some(1), "optional");
         let b = install(&inst, &g, root, "B", None, "x");
@@ -583,7 +583,7 @@ mod tests {
         let root = tmp.path();
         let db = Db::open_in_memory().unwrap();
         let g = game(&db, root.join("game"));
-        let inst = Installer { db: &db, staging_root: root.join("staging"), backups_root: root.join("backups"), limits: Limits::default() };
+        let inst = Installer { db: &db, staging_root: root.join("staging"), backups_root: root.join("backups"), removed_root: root.join("removed"), limits: Limits::default() };
         install(&inst, &g, root, "A", None, "x");
         install(&inst, &g, root, "B", None, "x");
         let default = create(&db, g.id, "2.3", "Default").unwrap();
@@ -612,7 +612,7 @@ mod tests {
         let root = tmp.path();
         let db = Db::open_in_memory().unwrap();
         let g = game(&db, root.join("game"));
-        let inst = Installer { db: &db, staging_root: root.join("staging"), backups_root: root.join("backups"), limits: Limits::default() };
+        let inst = Installer { db: &db, staging_root: root.join("staging"), backups_root: root.join("backups"), removed_root: root.join("removed"), limits: Limits::default() };
         let own = install(&inst, &g, root, "Own", Some(1), "x");
         let shared = install(&inst, &g, root, "Shared", Some(2), "x");
         let off = install(&inst, &g, root, "Off", Some(3), "x");
