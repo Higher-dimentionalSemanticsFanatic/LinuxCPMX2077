@@ -42,6 +42,24 @@ const RAW_BASE: &str = "https://raw.githubusercontent.com";
 /// Largest source archive of a commit the app downloads.
 const MAX_ZIPBALL: u64 = 256 << 20;
 
+/// A repository whose newer major versions are listed for manual install but
+/// never picked by installs or update checks.
+struct HeldBack {
+    repo: &'static str,
+    /// First major version held back.
+    from_major: u32,
+    /// Shown on the mod's page.
+    note: &'static str,
+}
+
+/// redscript 1.x is a rewritten compiler published on GitHub only; its Nexus
+/// page (mod 1511) still had 0.5.32 as the main file on 2026-12-27.
+const HELD_BACK: &[HeldBack] = &[HeldBack {
+    repo: "jac3km4/redscript",
+    from_major: 1,
+    note: "Installs and updates use 0.5.x. 1.x releases (rewritten compiler) are for manual install.",
+}];
+
 /// [`Featured::category`] of the core frameworks.
 pub const FRAMEWORK: &str = "Framework";
 /// [`Featured::category`] of what other mods build on.
@@ -594,6 +612,34 @@ fn release(v: &Value) -> Option<Release> {
     })
 }
 
+fn held_back(repo: &str) -> Option<&'static HeldBack> {
+    HELD_BACK.iter().find(|h| h.repo.eq_ignore_ascii_case(repo))
+}
+
+fn major(tag: &str) -> Option<u32> {
+    tag.trim_start_matches(['v', 'V']).split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+}
+
+/// `tag` belongs to a major version of `repo` that isn't picked by default.
+fn is_held(repo: &str, tag: &str) -> bool {
+    held_back(repo).is_some_and(|h| major(tag).is_some_and(|m| m >= h.from_major))
+}
+
+/// The release installs use: the newest full release outside any held-back
+/// major version.
+fn default_release<'a>(repo: &str, releases: &'a [Release]) -> Option<&'a Release> {
+    releases.iter().find(|r| !r.prerelease && !is_held(repo, &r.tag))
+}
+
+/// The full releases an installed version updates along, newest first. A full
+/// release of a held-back major version (picked by hand) follows the held-back
+/// ones; everything else follows the default. So no update check moves an
+/// install onto a held-back version, or back off one.
+fn update_line<'a>(repo: &'a str, releases: &'a [Release], installed: Option<&str>) -> impl Iterator<Item = &'a Release> {
+    let held = installed.is_some_and(|v| is_held(repo, v) && !releases.iter().any(|r| r.prerelease && r.tag == v));
+    releases.iter().filter(move |r| !r.prerelease && is_held(repo, &r.tag) == held)
+}
+
 /// Asset names with the version taken out, to find the same download in a
 /// newer release (`ArchiveXL-1.20.0.zip` → `archivexl-.zip`).
 pub fn asset_shape(name: &str) -> String {
@@ -742,7 +788,9 @@ impl Client {
     /// Recent releases, newest first (drafts left out).
     pub fn releases(&self, owner: &str, repo: &str) -> Result<Vec<Release>> {
         let (owner, repo) = checked(owner, repo)?;
-        let v = self.get(&format!("/repos/{owner}/{repo}/releases"), &[("per_page", "15".into())])?;
+        // A held-back repository's default release can be far down the list.
+        let per_page = if held_back(&format!("{owner}/{repo}")).is_some() { "100" } else { "15" };
+        let v = self.get(&format!("/repos/{owner}/{repo}/releases"), &[("per_page", per_page.into())])?;
         Ok(v.as_array().map(|a| a.iter().filter_map(release).collect()).unwrap_or_default())
     }
 
@@ -1024,19 +1072,24 @@ impl GitHubSource {
         }
     }
 
-    /// Files grouped by release, the latest full release first (pre-releases
-    /// can be newer, but most mods are built against the stable one).
-    fn files(releases: &[Release]) -> Vec<SourceFile> {
-        let latest = releases.iter().find(|r| !r.prerelease).map(|r| r.id);
+    /// Files grouped by release, the default release first (pre-releases and
+    /// held-back major versions can be newer, but most mods are built against
+    /// this one).
+    fn files(repo: &str, releases: &[Release]) -> Vec<SourceFile> {
+        let latest = default_release(repo, releases).map(|r| r.id);
         let mut ordered: Vec<&Release> = releases.iter().collect();
         ordered.sort_by_key(|r| Some(r.id) != latest);
         ordered
             .into_iter()
             .flat_map(|r| {
-                let group = match (Some(r.id) == latest, r.prerelease) {
-                    (true, _) => format!("{} (latest)", r.tag),
-                    (_, true) => format!("{} (pre-release)", r.tag),
-                    _ => r.tag.clone(),
+                let group = if Some(r.id) == latest {
+                    format!("{} ({})", r.tag, if held_back(repo).is_some() { "default" } else { "latest" })
+                } else if r.prerelease {
+                    format!("{} (pre-release)", r.tag)
+                } else if is_held(repo, &r.tag) {
+                    format!("{} (manual only)", r.tag)
+                } else {
+                    r.tag.clone()
                 };
                 r.assets.iter().map(move |a| SourceFile {
                     id: a.id.to_string(),
@@ -1125,14 +1178,17 @@ impl ModSource for GitHubSource {
             listing.name = f.name.into();
             listing.requires = requires_names(f);
         }
-        listing.version = releases.iter().find(|r| !r.prerelease).map(|r| r.tag.clone());
-        let description = releases
-            .iter()
-            .find(|r| !r.prerelease)
+        let default = default_release(&card.repo, &releases);
+        match held_back(&card.repo) {
+            // No "latest" on the page: newer releases exist than the one used.
+            Some(h) => listing.summary = Some(listing.summary.map_or_else(|| h.note.to_string(), |s| format!("{s} {}", h.note))),
+            None => listing.version = default.map(|r| r.tag.clone()),
+        }
+        let description = default
             .or(releases.first())
             .map(|r| format!("Release notes for {}:\n\n{}", r.tag, r.notes))
             .unwrap_or_else(|| "This repository has no releases to download.".into());
-        Ok(Details { listing, description, files: Self::files(&releases) })
+        Ok(Details { listing, description, files: Self::files(&card.repo, &releases) })
     }
 
     fn download(&self, id: &str, file_id: &str, dest_dir: &Path, progress: Progress) -> Result<crate::sources::Downloaded> {
@@ -1159,7 +1215,12 @@ impl ModSource for GitHubSource {
     fn check_update(&self, installed: &InstalledRef) -> Result<Option<UpdateOffer>> {
         let (owner, repo) = split_ref(&installed.source_ref)?;
         let releases = self.client.releases(&owner, &repo)?;
-        let Some(latest) = releases.iter().find(|r| !r.prerelease).or(releases.first()).cloned() else { return Ok(None) };
+        let repo = format!("{owner}/{repo}");
+        // A repository with pre-releases only falls back to its newest one.
+        let newest = update_line(&repo, &releases, installed.version.as_deref())
+            .next()
+            .or_else(|| releases.first().filter(|r| !is_held(&repo, &r.tag)));
+        let Some(latest) = newest.cloned() else { return Ok(None) };
         if installed.version.as_deref() == Some(latest.tag.as_str()) {
             return Ok(None);
         }
@@ -1168,7 +1229,7 @@ impl ModSource for GitHubSource {
             return Ok(None);
         }
         let file = matching_asset(&latest, installed.file_name.as_deref())
-            .and_then(|a| Self::files(std::slice::from_ref(&latest)).into_iter().find(|f| f.id == a.id.to_string()));
+            .and_then(|a| Self::files(&repo, std::slice::from_ref(&latest)).into_iter().find(|f| f.id == a.id.to_string()));
         // A pre-release is installed: the offer is the stable release, even
         // when its version number is lower.
         let to_stable = !latest.prerelease
@@ -1179,7 +1240,9 @@ impl ModSource for GitHubSource {
     fn release_dates(&self, installed: &InstalledRef) -> Result<Option<ReleaseDates>> {
         let (owner, repo) = split_ref(&installed.source_ref)?;
         let releases = self.client.releases(&owner, &repo)?;
-        let latest = releases.iter().filter(|r| !r.prerelease).filter_map(|r| r.published).max();
+        // A held-back release doesn't count as "a newer release exists".
+        let repo = format!("{owner}/{repo}");
+        let latest = update_line(&repo, &releases, installed.version.as_deref()).filter_map(|r| r.published).max();
         let found = releases.iter().find(|r| {
             installed.file_id.as_deref().is_some_and(|f| r.assets.iter().any(|a| a.id.to_string() == f))
                 || installed.version.as_deref() == Some(r.tag.as_str())
@@ -1470,7 +1533,7 @@ mod tests {
         ]);
         let src = GitHubSource::with_client(Client::with_base(&base).unwrap());
         let d = src.details("jac3km4/redscript").unwrap();
-        assert_eq!(d.files[0].group, "v0.5.31 (latest)");
+        assert_eq!(d.files[0].group, "v0.5.31 (default)");
         let installable: Vec<_> = d.files.iter().filter(|f| f.installable && f.group == d.files[0].group).collect();
         assert_eq!(installable.len(), 1, "only the Windows zip installs, so it can be picked without asking");
         assert_eq!(installable[0].file_name, "redscript-v0.5.31-windows.zip");
@@ -1487,6 +1550,49 @@ mod tests {
         assert_eq!(offer.file.unwrap().file_name, "redscript-v0.5.31-windows.zip");
         let older = InstalledRef { version: Some("v0.5.30".into()), file_id: Some("10".into()), ..preview };
         assert!(!src.check_update(&older).unwrap().unwrap().to_stable);
+    }
+
+    #[test]
+    fn redscript_1_x_is_listed_but_never_picked() {
+        let rel = |id: i64, tag: &str, day: u32| {
+            format!(
+                r#"{{"id":{id},"tag_name":"{tag}","prerelease":false,"published_at":"2026-12-{day:02}T10:00:00Z","assets":[
+                    {{"id":{a},"name":"redscript-{tag}-windows.zip","size":1,"browser_download_url":"https://github.com/jac3km4/redscript/releases/download/{tag}/w.zip"}}]}}"#,
+                a = id * 10
+            )
+        };
+        let body = format!("[{},{},{},{}]", rel(4, "v1.0.6", 25), rel(3, "v1.0.5", 6), rel(2, "v0.5.32", 3), rel(1, "v0.5.31", 1));
+        let repo = r#"{"full_name":"jac3km4/redscript","description":"Compiler.","stargazers_count":1,"topics":[],"archived":false}"#;
+        let (base, _) = serve(vec![
+            ("/repos/jac3km4/redscript/releases", 200, vec![], body),
+            ("/repos/jac3km4/redscript", 200, vec![], repo.into()),
+        ]);
+        let src = GitHubSource::with_client(Client::with_base(&base).unwrap());
+
+        let d = src.details("jac3km4/redscript").unwrap();
+        let groups: Vec<&str> = d.files.iter().map(|f| f.group.as_str()).collect();
+        assert_eq!(groups, ["v0.5.32 (default)", "v1.0.6 (manual only)", "v1.0.5 (manual only)", "v0.5.31"]);
+        assert_eq!(d.listing.version, None);
+        assert!(d.listing.summary.unwrap().contains("use 0.5.x"));
+        assert!(d.description.starts_with("Release notes for v0.5.32"));
+
+        let installed = |version: &str, id: i64| InstalledRef {
+            source_ref: "jac3km4/redscript".into(),
+            file_id: Some((id * 10).to_string()),
+            file_name: Some(format!("redscript-{version}-windows.zip")),
+            version: Some(version.into()),
+        };
+        assert!(src.check_update(&installed("v0.5.32", 2)).unwrap().is_none(), "1.x is not an update");
+        let offer = src.check_update(&installed("v0.5.31", 1)).unwrap().unwrap();
+        assert_eq!(offer.version, "v0.5.32");
+        assert_eq!(offer.file.unwrap().file_name, "redscript-v0.5.32-windows.zip");
+        // 1.x picked by hand stays on 1.x, with no switch back.
+        assert!(src.check_update(&installed("v1.0.6", 4)).unwrap().is_none());
+        assert_eq!(src.check_update(&installed("v1.0.5", 3)).unwrap().unwrap().version, "v1.0.6");
+
+        let newest = |i: &InstalledRef| src.release_dates(i).unwrap().unwrap().latest;
+        assert_eq!(newest(&installed("v0.5.32", 2)), parse_time("2026-12-03T10:00:00Z"));
+        assert_eq!(newest(&installed("v1.0.5", 3)), parse_time("2026-12-25T10:00:00Z"));
     }
 
     #[test]

@@ -88,7 +88,8 @@ with the source at the top right switched to **GitHub**.
 
 Each one is downloaded from its official GitHub release, checked against the
 SHA-256 digest GitHub publishes, and installed in the right order (for
-example RED4ext before the plugins that need it).
+example RED4ext before the plugins that need it). Each is the newest full
+release, except redscript: it gets the newest 0.5.x release, not 1.x.
 
 The same GitHub list also has libraries that mods name as requirements
 (Audioware, Mod Settings, Input Loader and others) and some mods. Open one and

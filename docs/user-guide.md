@@ -1374,6 +1374,13 @@ The core frameworks, many libraries and some mods ship as GitHub releases.
   other systems are listed but not offered for install.
 - A repository with pre-releases only (CyberHID 0.x) installs its newest
   pre-release; otherwise the newest full release is used.
+- **redscript stays on 0.5.x.** Its 1.x releases are a rewritten compiler,
+  published on GitHub and not on its Nexus page (still 0.5.32 on 2026-12-27).
+  **Install missing frameworks** installs the newest 0.5.x release, marked
+  *(default)* on redscript's page, and **Check for updates** / **Update all**
+  never move 0.5.x to 1.x. The 1.x releases are listed as *(manual only)*
+  with their own **Download & install**. An installed 1.x release gets 1.x
+  updates and no switch back; to return, install the *(default)* release.
 - Search by name, or paste `owner/repo` or a repository URL, to see its
   releases and assets.
 - Release lists are cached for 10 minutes (GitHub allows 60 requests an hour
