@@ -814,6 +814,16 @@ async fn open_log_folder(app: AppHandle, game_id: i64, name: String) -> Result<(
     .await
 }
 
+/// Show the folder of one of the game's crash reports.
+#[tauri::command]
+async fn open_crash_report(app: AppHandle, game_id: i64, folder: String) -> Result<()> {
+    blocking(move || {
+        let game = app.state::<AppState>().db.lock().unwrap().game(game_id)?;
+        desktop::open_folder(&cp2077mm_core::crash_reports::folder(std::path::Path::new(&game.path), &folder)?)
+    })
+    .await
+}
+
 /// Every file mods installed, as a folder tree for the Netrunner tab.
 #[tauri::command]
 async fn mod_file_tree(app: AppHandle, game_id: i64, group: file_tree::Group) -> Result<file_tree::FileTree> {
@@ -1857,6 +1867,7 @@ fn main() {
             open_game_folder,
             read_log,
             open_log_folder,
+            open_crash_report,
             mcp_command,
             verify_mod,
             nexus_status,

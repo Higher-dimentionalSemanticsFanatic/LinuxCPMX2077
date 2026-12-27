@@ -191,6 +191,10 @@ button.link { background: none; border: 0; color: var(--cyan); padding: 2px 0; m
 .mod-detail details summary { cursor: pointer; color: var(--muted); margin-top: 14px; }
 details.card summary { cursor: pointer; color: var(--muted); }
 details.card[open] summary { margin-bottom: 10px; }
+details.crash-report summary { color: var(--text); }
+.crash-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 8px; }
+.crash-facts dt { color: var(--muted); }
+.crash-facts dd { margin: 0; overflow-wrap: anywhere; }
 #ultraplus summary, #reshade summary, #patch-notes summary { cursor: pointer; }
 #patch-notes details[open] summary { margin-bottom: 10px; }
 #patch-notes td:first-child { width: 24%; }

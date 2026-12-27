@@ -10,6 +10,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::crash::{CET_LOG, Issue, Level, REDSCRIPT_LOG, Scanned, Session, main_red4ext_log, mods_in};
+use crate::crash_reports::Report;
 use crate::game::Framework;
 use crate::install::resolve_ci;
 
@@ -48,6 +49,8 @@ pub(crate) struct Input<'a> {
     pub frameworks: &'a [Framework],
     pub scanned: &'a [Scanned<'a>],
     pub issues: &'a [Issue],
+    /// Newest first.
+    pub crashes: &'a [Report],
     pub needles: &'a [(i64, String, BTreeSet<String>)],
     pub session: Option<&'a Session>,
 }
@@ -321,12 +324,20 @@ pub(crate) fn timeline(cx: &Input) -> Vec<Step> {
     match cx.session {
         Some(sess) if sess.crashed => {
             let mut s = step("crash", "Game crash", Status::Failed, "The game crashed in the last session.");
-            let reasons: Vec<&Issue> = cx.issues.iter().filter(|i| i.last_session && i.log.starts_with("crash-report/")).collect();
-            if let Some(r) = reasons.iter().find(|i| i.meaning.is_some()) {
-                s.summary = format!("The game crashed in the last session. {}", r.meaning.clone().unwrap_or_default());
+            if let Some(r) = cx.crashes.iter().find(|r| r.last_session) {
+                if let Some(meaning) = &r.meaning {
+                    s.summary = format!("{} {meaning}", s.summary);
+                }
                 s.fix = r.fix.clone();
+                s.details = r.error_lines();
+                if let Some(f) = &r.fault
+                    && let (Some(module), Some(offset)) = (&f.module, &f.offset)
+                {
+                    s.summary = format!("{} Faulting module: {module}.", s.summary);
+                    s.details.push(format!("Faulting module: {module} +{offset}"));
+                }
+                add_mods(&mut s, &r.mod_ids, &r.mod_names);
             }
-            s.details = reasons.iter().take(3).map(|i| i.line.clone()).collect();
             out.push(s);
         }
         Some(_) => out.push(step("crash", "Game crash", Status::Ok, "No crash report from the last session.")),

@@ -983,6 +983,17 @@
         li.append(go);
         ul.append(li);
       }
+      if (n.problem.crashes) {
+        const li = document.createElement("li");
+        li.className = "conflict";
+        li.textContent = `Named in ${n.problem.crashes} crash report${n.problem.crashes === 1 ? "" : "s"} from the last session. `;
+        const go = document.createElement("button");
+        go.className = "link inline";
+        go.textContent = "See the crash reports";
+        go.addEventListener("click", () => window.netPanelShow("crashes", "crash-reports"));
+        li.append(go);
+        ul.append(li);
+      }
       parts.push(heading("Problems", "h4"), ul);
     }
     const ul = document.createElement("ul");
@@ -1145,7 +1156,7 @@
   function collectProblems(report, crash) {
     const out = new Map();
     const get = (id) => {
-      if (!out.has(id)) out.set(id, { level: "warning", findings: [], logErrors: 0 });
+      if (!out.has(id)) out.set(id, { level: "warning", findings: [], logErrors: 0, crashes: 0 });
       return out.get(id);
     };
     for (const f of report.findings) {
@@ -1159,6 +1170,10 @@
     for (const i of crash?.issues || []) {
       if (i.level !== "error") continue;
       for (const id of new Set(i.mod_ids)) { const p = get(id); p.logErrors++; p.level = "error"; }
+    }
+    for (const c of crash?.crash_reports || []) {
+      if (!c.last_session) continue;
+      for (const id of c.mod_ids) { const p = get(id); p.crashes++; p.level = "error"; }
     }
     return out;
   }

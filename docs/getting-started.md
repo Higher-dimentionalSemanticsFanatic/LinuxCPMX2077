@@ -200,7 +200,9 @@ concerns that mod. The *Files* tab shows every file your mods installed and
 where it went, and *Launch options* explains each part of the line the Linux setup fixes wrote
 to Steam.
 
-If the game crashes or a framework does not load, see
+If the game crashes, the *Crashes & logs* tab lists each
+[crash report](user-guide.md#crash-reports) the game saved, newest first.
+If it still crashes or a framework does not load, see
 [Troubleshooting](user-guide.md#troubleshooting).
 To watch what the app does step by step (API requests, downloads,
 extractions, files moved), tick *Debug mode* in **Settings**: the
