@@ -289,7 +289,7 @@ Screenshots show sample data, with file locations blurred.
   fetched twice: the app installs the copy you have.
 - **GitHub as a second source**: the core frameworks (CET, RED4ext,
   redscript, ArchiveXL, TweakXL, Codeware) and many mods ship as GitHub
-  releases. Switch “Get mods” to GitHub to search, or paste `owner/repo` or a
+  releases. Pick the GitHub tile in Get mods to search, or paste `owner/repo` or a
   repository URL, see its releases and download an asset. A download is only
   accepted from GitHub's own hosts and must match the SHA-256 digest GitHub
   publishes for the asset; it then goes through the same installer. Sources

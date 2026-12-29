@@ -333,7 +333,7 @@ see at a glance which mods carry which tag.
 - **Group by**: **Tag** (one column per tag in your tag list order, then
   *No tags*), **Tag group** (one column per enabled group of the
   [predefined tag set](#modpacks), *Your tags* for your own tags, then *No
-  tags*), **Nexus category** (headings marked with the Nexus Mods logo), **Source** (Nexus, GitHub, Manual, …) or
+  tags*), **Nexus category** (headings marked with the Nexus Mods logo), **Source** (Nexus, GitHub, Local, …) or
   **Enabled / disabled**. The column heading shows the group's mod count.
 - A mod with several tags shows in each of its tag columns; the dots after
   its name are its other tags, in their colors.
@@ -1096,7 +1096,7 @@ one *Framework* node, not a mod node plus a framework node.
 - **Group by** gathers nodes into groups: *Node type* (mods, frameworks, game
   classes, …), *Mod type* (what a mod's files are: Archive, Redscript,
   TweakXL, CET, RED4ext plugin, REDmod, or a mix such as "Archive + CET"),
-  *Tag*, *Nexus category* or *Source* (Nexus, GitHub, installed by hand).
+  *Tag*, *Nexus category* or *Source* (Nexus, GitHub, Local).
   *Nothing* turns grouping off. In the web, each group gets a dashed ring
   with its name and size; a mod with several tags sits between its tags'
   rings and is counted in each. In the flowchart, each group gets a heading
@@ -1258,8 +1258,10 @@ Used by: **Check icon** in [RadioEXT](#radioext).
 
 ## Get mods
 
-Browse and download mods. The switch at the top right picks the source:
-**Nexus Mods** or **GitHub**.
+Browse, download and install mods. The tiles under **Mod source** pick the
+source: **Nexus Mods**, **GitHub** or **Local archive**. The open one has an
+amber frame and is marked *Selected*. The same logos appear next to each mod's
+source in **Installed mods** and **Downloads**.
 
 ### Nexus Mods
 
@@ -1420,6 +1422,14 @@ window's *Download queue* menu.
 - When the queue finishes, a clean run clears itself after 10 seconds.
   When something failed, the list stays open with the full error for each
   mod until you click **Clear**.
+
+### Local archive
+
+For a mod you already have as a file. **Install from archive…** picks a `.zip`,
+`.7z` or `.rar` on this computer and installs it into the selected game, the
+same as the button of that name in **Installed mods**, with the same checks and
+FOMOD wizard. **Allow overwriting other mods** is the same setting in both
+places. The mod is listed with the source *Local*.
 
 ## Downloads
 
