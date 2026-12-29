@@ -10,7 +10,7 @@ archive…**). The selected tab is the amber one in the left menu.
 
 Two tabs have sections listed under them in the left menu: **Installed
 mods** (**Overview**, **ReShade**, **OptiScaler FSR4.1.1 Lite**, **RadioEXT**, **Ultra+
-recommendations**, **Patch-note check**) and **Get mods** (**Browse mods**,
+recommendations**, **Patch-note cross-reference**) and **Get mods** (**Browse mods**,
 **Modpacks**). **▾** next to the tab shows or hides its sections; the choice
 is kept. A section shows in the menu once it applies: ReShade and Patch-note
 check once a mod is installed, Ultra+ recommendations once Ultra+ is in the
@@ -241,7 +241,7 @@ removes it; the same buttons stay in the Game panel and Get mods.
 | Picture | The mod's thumbnail from its Nexus page, fetched once and saved in `~/.cache/cp2077-modmanager/thumbnails/` (Windows: `%LOCALAPPDATA%\cp2077-modmanager\thumbnails`), so the list shows it offline. Needs a connected Nexus account the first time; a plain box stands in for mods without a Nexus page or picture. Hidden when the window is narrower than 1400 px. The picture URL is checked against Nexus again after 30 days. |
 | **Name / Tags & category / Mod version / Source** | Click a heading to sort (*Tags & category* sorts by a mod's first tag, then its Nexus category). **Mod version** is the mod's own version (the game version is under **Installed on game**). A mod's tags show as chips: **+ Tag** (or **+** once it has one) adds one of your tags (see [Modpacks](#modpacks)), **×** on a chip takes it off. Dashed chips are suggested tags from the predefined tag set: click to add, **×** to dismiss. A mod can have any number of tags. The Nexus category is shown under them, behind a small Nexus Mods logo, so it isn't mistaken for a CPMX2077 tag. |
 | **Installed** | The date the mod went into this game (hover for the time). Click the heading to sort newest first, for example to find what was added before the game started crashing. For adopted mods (see [Not installed by CPMX2077](#not-installed-by-cpmx2077)) it is the date of their newest file. |
-| **Installed on game** | The game version when the mod went in. *game updated since* means the game has been patched since: red when an update or the patch-note check names the mod, plain when neither does (hover for both builds). A second badge comes from the [patch-note check](#patch-note-check): *updated before 2.1* (the mod's last update is older than that game patch; red for a warning), *predates game 2.51* (a core framework's file is older than a game patch and a newer release exists), *unlisted on Nexus*. Hover it for the details. |
+| **Installed on game** | The game version when the mod went in. *game updated since* means the game has been patched since: red when an update or the patch-note cross-reference names the mod, plain when neither does (hover for both builds). A second badge comes from the [patch-note cross-reference](#patch-note-cross-reference): *updated before 2.1* (the mod's last update is older than that game patch; red for a warning), *predates game 2.51* (a core framework's file is older than a game patch and a newer release exists), *unlisted on Nexus*. Hover it for the details. |
 | **Update to …** | Appears when a newer file is available. *Switch to stable …* appears when you run a pre-release and a stable release is out. |
 | **Mod page** | Opens the mod's page in **Get mods** (description, files, requirements), for mods from Nexus or GitHub. From there **Open on nexusmods.com** opens the website. Not shown for mods installed from an archive on disk. |
 | **Verify** | Re-hashes the mod's files and reports missing, edited or overridden ones. |
@@ -544,11 +544,11 @@ can't be told apart by name. Installed conflicts and the setting notes also
 show under **Known problems** in the Netrunner panel's
 [Crashes & logs](#crashes--logs).
 
-### Patch-note check
+### Patch-note cross-reference
 
-![The Patch-note check section listing mods by last update](images/patch-note-check.png)
+![The Patch-note cross-reference section listing mods by last update](images/patch-note-check.png)
 
-The **Patch-note check** section (under Installed mods in the menu) compares
+The **Patch-note cross-reference** section (under Installed mods in the menu) compares
 each turned-on mod's **last update** with the game's official patch notes
 (cyberpunk.net), from Hotfix 1.04 to Patch 2.51. The list is built into the
 app; the line under the heading says when it was last compared with the
@@ -1663,7 +1663,7 @@ logs are only readable from a fixed list of known locations.
 | Saved Nexus pages | `~/.cache/cp2077-modmanager/nexus/` |
 | Mod thumbnails | `~/.cache/cp2077-modmanager/thumbnails/` |
 | Refreshed Ultra+ recommendations | In the library database (settings) |
-| Release dates for the patch-note check | In the library database (`release_dates`) |
+| Release dates for the patch-note cross-reference | In the library database (`release_dates`) |
 | Nexus API key | System keyring (Secret Service) only |
 
 On Windows the library folders are under `%APPDATA%\cp2077-modmanager\`,

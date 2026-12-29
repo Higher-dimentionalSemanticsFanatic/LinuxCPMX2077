@@ -1,4 +1,4 @@
-// Commands for the patch-note check card in the Installed mods tab. The
+// Commands for the patch-note cross-reference card in the Installed mods tab. The
 // logic lives in cp2077mm-core's patch_notes module.
 
 use cp2077mm_core::Result;

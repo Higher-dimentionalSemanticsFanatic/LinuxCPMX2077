@@ -219,10 +219,10 @@ sidebar. **Pop out** moves it to its own window.
   runs at start-up).
 - After a game update, CPMX2077 clears the files built for the old version
   and lists the frameworks that need a new release (see [After a game
-  update](user-guide.md#after-a-game-update)). **Patch-note check** under **Installed
+  update](user-guide.md#after-a-game-update)). **Patch-note cross-reference** under **Installed
   mods** in the menu: it lists each mod's last update against the game
   patches, oldest first, and frameworks that need a newer release (see
-  [Patch-note check](user-guide.md#patch-note-check)).
+  [Patch-note cross-reference](user-guide.md#patch-note-cross-reference)).
 - Using Ultra+ for path tracing? Once it's installed, the **Ultra+
   recommendations** (under **Installed mods** in the menu) shows what its authors
   recommend with it and what conflicts with it.

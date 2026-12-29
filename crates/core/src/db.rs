@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS mod_thumbnails (
     checked_at   INTEGER NOT NULL           -- unix seconds
 );
 -- Release dates and Nexus page facts per source mod (modpacks::mod_key), for
--- the patch-note check (see patch_notes.rs). `info` is JSON.
+-- the patch-note cross-reference (see patch_notes.rs). `info` is JSON.
 CREATE TABLE IF NOT EXISTS release_dates (
     mod_key    TEXT PRIMARY KEY,
     info       TEXT NOT NULL,
