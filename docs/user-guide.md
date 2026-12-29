@@ -1274,16 +1274,18 @@ source in **Installed mods** and **Downloads**.
   (**Get from Nexus**, then **Slow download**). While downloads started in
   your normal browser don't reach the app, it also has **Send Nexus
   downloads to CPMX2077**. **Hide** removes the line.
-- **Browse**: search by name, filter by category, sort by best match,
-  trending, endorsements, downloads or date. Quick lists: **Trending** (most
-  downloaded of the mods added in the last two weeks), **Latest added**,
-  **Latest updated**, **Most endorsed**, **Most downloaded**. Pick 10–80
+- **Browse**: search by name and filter by category. Sort buttons:
+  **Trending** (most downloaded of the mods added in the last two weeks),
+  **Latest added**, **Latest updated**, **Most endorsed**, **Most
+  downloaded**. With the search box empty, a button lists all mods in that
+  order; with text in it, it sorts the matches. A new search starts with the
+  best match first; **Search** or Enter returns to that order. Pick 10–80
   mods per page and jump to any page.
 - **Mods by an author**: click the author's name after "by" on a mod card or
   a mod page to list every Cyberpunk 2077 mod that member uploaded. The top
   of the list shows their name, how many mods they have, their unique
   downloads, when they joined and Nexus' *recognised author* mark, with a
-  **Sort** menu and **Back to all mods**. Searching or clicking a quick list
+  **Sort** menu and **Back to all mods**. Searching or clicking a sort button
   also leaves the author's list.
 - **Download from the card**: the **⬇** button on a mod's picture lists up
   to two of its main files, newest first (the primary file first when the
