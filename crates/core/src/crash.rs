@@ -1,6 +1,7 @@
 //! Crash and load-failure analysis: read the logs the game and the modding
 //! frameworks write, pull out the errors, and point at the installed mod each
-//! one most likely comes from.
+//! one most likely comes from. The game's crash reports are read by
+//! [`crate::crash_reports`].
 //!
 //! Sources: Cyber Engine Tweaks (and per-mod CET logs), RED4ext and its
 //! plugin logs (ArchiveXL, TweakXL, Codeware), the redscript compiler log,
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::crash_reports;
 use crate::db::{Db, GameRow};
 use crate::install::resolve_ci;
 use crate::known_issues::{self, KnownIssue};
@@ -71,11 +73,15 @@ pub struct Session {
 #[derive(Debug, Clone, Serialize)]
 pub struct CrashReport {
     pub logs: Vec<LogFile>,
-    /// Last session first, errors before warnings.
+    /// Errors and warnings from the framework logs: last session first,
+    /// errors before warnings.
     pub issues: Vec<Issue>,
-    /// Newest crash report folder in the prefix, with its time.
-    pub latest_crash: Option<LogFile>,
-    /// Mods mentioned by errors in the last session, most mentions first.
+    /// The game's crash reports, newest first.
+    pub crash_reports: Vec<crash_reports::Report>,
+    /// The ReportQueue folders they were read from.
+    pub report_queues: Vec<String>,
+    /// Mods named by errors and crash reports of the last session, most
+    /// mentions first.
     pub suspects: Vec<(String, usize)>,
     pub session: Option<Session>,
     /// What happened at the last start, step by step.
@@ -102,24 +108,6 @@ fn file_info(name: String, path: PathBuf) -> Option<LogFile> {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs());
     Some(LogFile { name, path, size: meta.len(), modified_unix })
-}
-
-/// Crash report folders: in every user of the Proton prefix, or in the
-/// user's own `%LOCALAPPDATA%` when the game runs on Windows.
-fn crash_report_dirs(game_dir: &Path) -> Vec<PathBuf> {
-    let mut queues: Vec<PathBuf> = crate::winsys::crash_report_queue().into_iter().collect();
-    if let Some(pfx) = proton_prefix(game_dir)
-        && let Ok(rd) = std::fs::read_dir(pfx.join("drive_c/users"))
-    {
-        queues.extend(rd.flatten().map(|user| resolve_ci(&user.path(), "AppData/Local/REDEngine/ReportQueue")));
-    }
-    let mut out = Vec::new();
-    for queue in queues {
-        if let Ok(reports) = std::fs::read_dir(&queue) {
-            out.extend(reports.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
-        }
-    }
-    out
 }
 
 /// Every log we know how to find for this install. Names are fixed patterns,
@@ -166,16 +154,10 @@ pub fn known_logs(game_dir: &Path) -> Vec<LogFile> {
         }
     }
     // Text files in the game's crash reports.
-    for dir in crash_report_dirs(game_dir) {
+    for (dir, _) in crash_reports::folders(game_dir) {
         let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-        for e in rd.flatten() {
-            let p = e.path();
-            let ext = p.extension().map(|x| x.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-            if matches!(ext.as_str(), "txt" | "log" | "json" | "xml") {
-                let fname = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                push(&mut out, format!("crash-report/{folder}/{fname}"), p);
-            }
+        for (rel, p) in crash_reports::text_files(&dir) {
+            push(&mut out, format!("crash-report/{folder}/{rel}"), p);
         }
     }
     // Proton's log lands in $HOME when PROTON_LOG=1.
@@ -476,6 +458,11 @@ pub fn analyze(db: &Db, game: &GameRow) -> Result<CrashReport> {
     let mods: Vec<_> = db.mods(game.id)?.into_iter().filter(|m| m.enabled()).collect();
     let mut needles: Vec<(i64, String, BTreeSet<String>)> = Vec::new();
     let mut infos = Vec::new();
+    // A crash can predate a mod being turned off, so reports check them all.
+    let mut owners = Vec::new();
+    for m in db.mods(game.id)? {
+        owners.push(crash_reports::ModFiles { id: m.id, name: m.name, files: db.mod_files(m.id)?.into_iter().map(|f| f.rel_path).collect() });
+    }
     for m in &mods {
         needles.push((m.id, m.name.clone(), mod_needles(db, m.id)?));
         infos.push(known_issues::ModInfo {
@@ -486,10 +473,19 @@ pub fn analyze(db: &Db, game: &GameRow) -> Result<CrashReport> {
         });
     }
     let (clock, start) = find_session(&logs);
+    let mut reports = crash_reports::read_all(game_dir, &owners, &needles);
+    for r in &mut reports {
+        r.last_session = match (start, r.time_unix) {
+            (Some(s), Some(t)) => t as i64 >= s,
+            (Some(_), None) => false,
+            (None, _) => true,
+        };
+    }
 
     let mut issues: Vec<Issue> = Vec::new();
     let mut scanned = Vec::new();
-    for log in &logs {
+    // Crash reports are read as a whole above, not line by line.
+    for log in logs.iter().filter(|l| !l.name.starts_with("crash-report/")) {
         let Ok(text) = tail_lines(&log.path, SCAN_LINES) else { continue };
         let file_current = match (start, log.modified_unix) {
             (Some(s), Some(m)) => m as i64 >= s,
@@ -560,20 +556,20 @@ pub fn analyze(db: &Db, game: &GameRow) -> Result<CrashReport> {
             *counts.entry(n.clone()).or_default() += 1;
         }
     }
+    for r in reports.iter().filter(|r| r.last_session) {
+        for n in &r.mod_names {
+            *counts.entry(n.clone()).or_default() += 1;
+        }
+    }
     let mut suspects: Vec<(String, usize)> = counts.into_iter().collect();
     suspects.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 
-    let latest_crash = logs
-        .iter()
-        .filter(|l| l.name.starts_with("crash-report/"))
-        .max_by_key(|l| l.modified_unix)
-        .cloned();
     let session = start.map(|s| {
         let in_session = |l: &&LogFile| l.modified_unix.is_some_and(|m| m as i64 >= s);
         Session {
             started_unix: s + 120,
             last_write_unix: logs.iter().filter(in_session).filter_map(|l| l.modified_unix).max().map_or(s + 120, |m| m as i64),
-            crashed: logs.iter().filter(in_session).any(|l| l.name.starts_with("crash-report/")),
+            crashed: reports.iter().any(|r| r.last_session),
         }
     });
 
@@ -583,11 +579,13 @@ pub fn analyze(db: &Db, game: &GameRow) -> Result<CrashReport> {
         frameworks: &frameworks,
         scanned: &scanned,
         issues: &issues,
+        crashes: &reports,
         needles: &needles,
         session: session.as_ref(),
     });
 
-    let session_lines: Vec<String> = issues.iter().filter(|i| i.last_session).map(|i| i.line.clone()).collect();
+    let mut session_lines: Vec<String> = issues.iter().filter(|i| i.last_session).map(|i| i.line.clone()).collect();
+    session_lines.extend(reports.iter().filter(|r| r.last_session).flat_map(|r| r.error_lines()));
     let mut known_issues = known_issues::check(&known_issues::Context { game_dir, mods: &infos, log_lines: &session_lines });
     // A modlist.txt CPMX2077 wrote (Load order) is intended.
     if crate::load_order::managed(db, game)? {
@@ -595,7 +593,8 @@ pub fn analyze(db: &Db, game: &GameRow) -> Result<CrashReport> {
     }
     known_issues.extend(crate::ultraplus::known_issues(game_dir, &infos, &crate::ultraplus::saved(db)));
     known_issues.sort_by_key(|i| i.severity);
-    Ok(CrashReport { logs, issues, latest_crash, suspects, session, timeline, known_issues })
+    let report_queues = crash_reports::queue_dirs(game_dir).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    Ok(CrashReport { logs, issues, crash_reports: reports, report_queues, suspects, session, timeline, known_issues })
 }
 
 /// Mods named in a line, for the startup timeline.
@@ -663,7 +662,10 @@ mod tests {
 
         let r = analyze(&db, &game).unwrap();
         assert!(r.logs.iter().any(|l| l.name == "crash-report/abc-123/metadata.txt"));
-        assert_eq!(r.latest_crash.as_ref().unwrap().name, "crash-report/abc-123/metadata.txt");
+        assert_eq!(r.crash_reports.len(), 1);
+        assert_eq!(r.crash_reports[0].expression.as_deref(), Some("EXCEPTION_ACCESS_VIOLATION"));
+        assert!(r.crash_reports[0].meaning.is_some());
+        assert_eq!(r.report_queues.len(), 1);
         let reds: Vec<&Issue> = r.issues.iter().filter(|i| i.log.contains("redscript")).collect();
         assert_eq!(reds.len(), 1, "duplicate lines collapse");
         assert_eq!(reds[0].mod_ids, vec![hair]);
@@ -672,7 +674,7 @@ mod tests {
         assert!(reds[0].meaning.is_some());
         let r4: &Issue = r.issues.iter().find(|i| i.log.contains("red4ext")).unwrap();
         assert_eq!(r4.mod_ids, vec![plug]);
-        assert!(r.issues.iter().any(|i| i.log.starts_with("crash-report/") && i.line.contains("ACCESS_VIOLATION")));
+        assert!(!r.issues.iter().any(|i| i.log.starts_with("crash-report/")), "reports are listed once, not as log lines too");
         assert_eq!(r.suspects[0].1, 1);
         assert!(!r.suspects.iter().any(|(n, _)| n == "Unrelated"));
     }
@@ -723,6 +725,11 @@ mod tests {
         let report = lib.join("compatdata/1091500/pfx/drive_c/users/steamuser/AppData/Local/REDEngine/ReportQueue/r1");
         std::fs::create_dir_all(&report).unwrap();
         std::fs::write(report.join("stacktrace.txt"), "Error reason: Unhandled exception\nExpression: EXCEPTION_ACCESS_VIOLATION (0xC0000005)\n").unwrap();
+        std::fs::write(
+            report.join("Cyberpunk2077.dmp"),
+            crate::crash_reports::tests::minidump(0x8042, &[(0x8000, 0x1000, r"C:\Games\Cyberpunk 2077\red4ext\plugins\SuperPlugin\SuperPlugin.dll")]),
+        )
+        .unwrap();
         set_mtime(&report.join("stacktrace.txt"), "2026-10-08 12:00:40");
 
         let db = Db::open_in_memory().unwrap();
@@ -768,6 +775,9 @@ mod tests {
         let c = step("crash");
         assert_eq!(c.status, Status::Failed);
         assert!(c.summary.contains("memory"), "{}", c.summary);
+        assert!(c.summary.contains("SuperPlugin.dll"), "{}", c.summary);
+        assert_eq!(c.mod_ids, vec![plug]);
+        assert_eq!(r.suspects.iter().find(|s| s.0 == "Super Plugin").map(|s| s.1), Some(1));
         assert_eq!(r.timeline.iter().filter(|s| s.first_problem).count(), 1);
     }
 }

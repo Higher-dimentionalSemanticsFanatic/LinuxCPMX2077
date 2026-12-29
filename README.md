@@ -247,8 +247,10 @@ Screenshots show sample data, with file locations blurred.
   (the CLI on Linux and Windows, the editor on Windows), shows whether the
   .NET runtime the CLI needs is installed, lists an archive's files, and
   checks radio station icons by reading them back.
-- **Crashes & logs**: reads the game's crash reports in the Proton prefix
-  (`REDEngine/ReportQueue`), the CET, RED4ext, ArchiveXL, TweakXL, Codeware and
+- **Crashes & logs**: lists every REDengine crash report in the Proton prefix
+  (`REDEngine/ReportQueue`) with what the game reported, the module it crashed
+  in (from the crash dump), the mods named, GPU memory and the tracked quest
+  step; reads the CET, RED4ext, ArchiveXL, TweakXL, Codeware and
   redscript logs (plus per-mod CET logs and Proton's `steam-1091500.log`),
   sorts errors by game session (the last one first), names the installed mod
   each one mentions, and explains known messages in plain words. A startup

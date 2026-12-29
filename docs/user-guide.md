@@ -967,7 +967,7 @@ on its own the first time you show Overview for a game and runs the checks;
 Tabs: **Summary**, **Files**, **Conflicts**, **Mod interaction**, **Crashes &
 logs**, **Launch options**, **WolvenKit**. A red number on a tab counts what
 needs attention there: setup problems on Summary, problems and overlaps on
-Conflicts, log errors of the last session on Crashes & logs.
+Conflicts, log errors and a crash of the last session on Crashes & logs.
 
 **Follows the selection.** The panel is about the mods selected above, shown
 after **>** next to the title (*All mods* when none):
@@ -1158,13 +1158,21 @@ table. No AI is involved: this is a local index of the mods' files.
 
 ![Crashes & logs with the startup timeline and Start here on the step that failed](images/crashes.png)
 
-Reads the crash reports in the Proton prefix (`REDEngine/ReportQueue`), the
-CET, RED4ext, ArchiveXL, TweakXL, Codeware and redscript logs, per-mod CET
+Reads the game's REDengine crash reports
+(`AppData/Local/REDEngine/ReportQueue` in the game's Proton or Wine prefix),
+the CET, RED4ext, ArchiveXL, TweakXL, Codeware and redscript logs, per-mod CET
 logs and Proton's `steam-1091500.log`.
 
 - **Last game session.** The top card says when the game last started,
   when it last wrote a log, and whether it crashed. CPMX2077 works this out
   from the time stamps in the RED4ext, CET and redscript logs.
+- **Crash reports.** One entry per crash the game saved, newest first, with
+  the time, what the game reported, the module it crashed in, and the mods
+  named. **Last session** marks a crash from the last time the game ran, and
+  *same spot in N reports* means several crashes happened at the same place in
+  the same module. Select an entry to open it (see
+  [Crash reports](#crash-reports)). The five newest are listed; the rest are
+  under **Older crash reports**. The newest 100 are read.
 - **Last start, step by step.** One line per stage of a modded start, in the
   order the game runs them: *Mod loader (RED4ext)*, *RED4ext plugins*,
   *Script mods (redscript)*, *Cyber Engine Tweaks (CET)*, *Game file
@@ -1185,7 +1193,8 @@ logs and Proton's `steam-1091500.log`.
   mod installed twice. With Ultra+ installed, mods the Ultra+ team lists as
   conflicting with it show here too, with **Read more on the Ultra+ page**
   (see [Ultra+ recommendations](#ultra-recommendations)).
-- **Errors and warnings from the last session** come first, each matched to
+- **Errors and warnings from the last session** (from the logs) come first,
+  each matched to
   the installed mod it mentions, with the time it was written. Known messages
   (for example `EXCEPTION_ACCESS_VIOLATION`, `Gpu Crash`, "Failed to resolve
   address for hash" or a script error) get a plain explanation and **What to
@@ -1195,6 +1204,37 @@ logs and Proton's `steam-1091500.log`.
   sessions**: they were not reproduced in the last session, so they may
   already be resolved. If no launch log with a start time is found, errors
   from all sessions are listed together.
+
+#### Crash reports
+
+![A crash report with the error, the faulting module, the mod named, GPU memory and quest step](images/crash-report.png)
+
+The game saves a folder for every crash, named
+`Cyberpunk2077-<date>-<time>-…`. An entry shows what that folder holds; lines
+the report doesn't have are left out.
+
+| Line | What it is |
+| --- | --- |
+| **Error reason**, **Expression**, **Message**, **Source file** | The text of the report's `stacktrace.txt`. |
+| **Meaning**, **What to do** | A plain explanation, for messages that are known. |
+| **Faulting module** | The program file the crash happened in, the position inside it, and its version, read from the crash dump (`Cyberpunk2077.dmp`). |
+| **Exception** | The Windows error code and, for access violations, the address. |
+| **Mods named** | Installed mods that own the faulting module, or that the error text names. **Show in graph** lights them up. |
+| **Game patch**, **GPU**, **Memory** | The game version, the graphics card, the video memory in use, and whether the engine ran out of memory. |
+| **Quest step**, **Position** | The tracked quest step in the loaded save, and where the player was. |
+| **Plugins loaded** | The mod and framework plugins (`.dll`, `.asi`) that were loaded. |
+| **Files** | The report's text files; select one to read it. |
+
+**Open folder** opens the report's folder, for example to attach it to a bug
+report.
+
+The faulting module is where the game stopped, not proof of the cause. A crash
+inside `Cyberpunk2077.exe` can still come from a mod's files, and a framework
+such as TweakXL can crash on another mod's file. A module that belongs to a
+mod's own plugin is the strongest lead.
+
+With mods selected above, only the crash reports and log lines naming them are
+listed.
 
 **Logs found** lists every log with **View** (with **Copy all** and **Open
 folder**). It includes RED4ext's dated logs, ArchiveXL's and TweakXL's dated
@@ -1675,7 +1715,8 @@ API key is in Windows Credential Manager.
 ### Windows differences (preview)
 
 - The Game panel has no Linux setup items; the game runs natively.
-- Crash reports are read from `%LOCALAPPDATA%\REDEngine\ReportQueue`.
+- Crash reports are read from `%LOCALAPPDATA%\REDEngine\ReportQueue` (only the
+  `Cyberpunk2077…` folders).
 - **Handle nxm:// links** in Settings writes a per-user registry entry.
   Installing CPMX2077 doesn't take the links over from Vortex or Mod
   Organizer on its own.
@@ -1737,9 +1778,11 @@ uninstalling it later restores the other mod's copy.
 clicked the download in CPMX2077's own Nexus window, or that CPMX2077 handles
 `nxm://` links (Settings) if you used your browser.
 
-**The game crashes.** In Installed mods › Overview, open the Netrunner panel's *Crashes & logs* tab and start with the
-step marked **Start here** under *Last start, step by step*, then *Known
-problems*. Mods named in errors from the last session are listed; turn them
+**The game crashes.** In Installed mods › Overview, open the Netrunner panel's *Crashes & logs* tab. The newest
+[crash report](#crash-reports) says what the game reported and in which module
+it stopped. Then take the step marked **Start here** under *Last start, step
+by step*, and *Known problems*. Mods named in errors and crash reports from
+the last session are listed; turn them
 off with the **Enabled** switch to test, start the game again, then **Check
 again**. The compatibility list may also name a clash.
 

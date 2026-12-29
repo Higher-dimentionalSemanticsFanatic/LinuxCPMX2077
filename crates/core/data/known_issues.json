@@ -118,6 +118,7 @@
     { "contains": "inaccessible data", "meaning": "The game tried to read memory it couldn't. This usually means a broken mod file.", "fix": "Find the broken mod by turning off half your mods at a time." },
     { "contains": "integer overflow", "meaning": "Something made the game ask for more memory than it can use, usually a mod.", "fix": "Find the broken mod by turning off half your mods at a time." },
     { "contains": "gpu crash", "meaning": "The graphics card driver crashed. This is rarely a script mod; graphics mods, overclocks and drivers are more likely.", "fix": "Turn off graphics mods and check your GPU driver." },
+    { "contains": "out of memory", "meaning": "The game ran out of memory or video memory.", "fix": "Lower texture quality or remove large texture mods, and check that a swap file is set up." },
     { "contains": "watchdog timeout", "meaning": "The game took too long to load something and stopped itself.", "fix": "Make sure the game is on an SSD. If it happens with mods only, find the mod by turning off half at a time." },
     { "contains": "ensure your game is updated to patch", "meaning": "This RED4ext is newer than your game.", "fix": "Update the game." },
     { "contains": "could not attach the hook for the main function", "meaning": "RED4ext couldn't hook into the game, usually because the game or a framework is out of date.", "fix": "Update the game and all six core frameworks." },

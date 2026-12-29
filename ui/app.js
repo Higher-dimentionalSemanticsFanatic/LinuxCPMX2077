@@ -1056,7 +1056,7 @@ function graphButton(modIds, label) {
 // Mod ids of every log line that names a suspect, by suspect name.
 function suspectIds(crash) {
   const ids = new Map();
-  for (const i of crash.issues) i.mod_names.forEach((n, k) => {
+  for (const i of [...crash.issues, ...crash.crash_reports]) i.mod_names.forEach((n, k) => {
     if (!ids.has(n)) ids.set(n, new Set());
     if (i.mod_ids[k] !== undefined) ids.get(n).add(i.mod_ids[k]);
   });
@@ -1087,8 +1087,11 @@ function renderProblems(analysis, crash) {
     const first = crash.timeline.find((s) => s.first_problem);
     if (first) lines.push(el("li", {}, el("b", {}, "Start here: "), `${first.title}: ${first.summary} `,
       el("button", { class: "link inline", onclick: () => window.netPanelShow("crashes", "crash-timeline") }, "See the startup steps")));
-    if (crash.session?.crashed) lines.push(el("li", {}, "The game crashed in the last session (", fmtTime(crash.latest_crash?.modified_unix), ")"));
-    else if (crash.latest_crash && !crash.session) lines.push(el("li", {}, "Latest crash report: ", el("b", {}, fmtTime(crash.latest_crash.modified_unix))));
+    const newest = crash.crash_reports[0];
+    if (newest && (crash.session?.crashed || !crash.session)) lines.push(el("li", {},
+      crash.session ? `The game crashed in the last session (${fmtTime(newest.time_unix)}): ` : `Latest crash report (${fmtTime(newest.time_unix)}): `,
+      el("b", {}, crashHeadline(newest)), " ",
+      el("button", { class: "link inline", onclick: () => window.netPanelShow("crashes", "crash-reports") }, "See the crash report")));
     if (errors) lines.push(el("li", {}, `${errors} error${errors === 1 ? "" : "s"} in the logs${crash.session ? " from the last session" : ""}`));
     const known = crash.known_issues.filter((k) => k.severity !== "info");
     if (known.length) lines.push(el("li", {}, `${known.length} known problem${known.length === 1 ? "" : "s"}: `, known.map((k) => k.title).join("; "), " ",
@@ -1160,6 +1163,61 @@ function fmtTime(unix) {
 
 const STEP_ICON = { ok: "✓", warning: "!", failed: "✗", not_run: "–", not_installed: "○", unknown: "?" };
 
+// One line for a crash report: what the game reported and where.
+function crashHeadline(c) {
+  const code = c.expression?.match(/EXCEPTION_\w+/)?.[0];
+  const what = /gpu crash/i.test(c.message || "") ? "GPU crash"
+    : [c.reason, code].filter(Boolean).join(": ") || c.fault?.code_name || (c.has_dump ? "Crash dump only" : "No error text");
+  return c.fault?.module ? `${what} in ${c.fault.module}` : what;
+}
+
+const SHOWN_REPORTS = 5;
+
+function crashReportCard(c, sessionKnown, open) {
+  const f = c.fault;
+  const row = (label, ...value) => value.some(Boolean) ? [el("dt", {}, label), el("dd", {}, ...value)] : [];
+  const gb = (mb) => `${(mb / 1024).toFixed(1)} GB`;
+  const files = c.files.map((name) => el("button", { class: "link inline", title: "Show this file",
+    onclick: (e) => busy(e.target, () => showLog(name)) }, name.split("/").slice(2).join("/")));
+  return el("details", { class: "card finding crash-report " + (c.last_session && sessionKnown ? "error" : "info"), ...(open ? { open: "" } : {}) },
+    el("summary", {},
+      el("b", {}, fmtTime(c.time_unix)), " · ", crashHeadline(c),
+      c.mod_names.length ? [" · ", el("b", {}, c.mod_names.join(", "))] : null,
+      sessionKnown && c.last_session ? el("span", { class: "step-badge" }, "Last session") : null,
+      c.same_fault > 1 ? el("span", { class: "muted" }, ` · same spot in ${c.same_fault} reports`) : null),
+    el("dl", { class: "crash-facts" },
+      ...row("Error reason", c.reason),
+      ...row("Expression", c.expression && el("span", { class: "mono" }, c.expression)),
+      ...row("Message", c.message && el("span", { class: "mono" }, c.message)),
+      ...row("Source file", c.source_file && el("span", { class: "mono" }, c.source_file)),
+      ...row("Meaning", c.meaning),
+      ...row("What to do", c.fix),
+      ...row("Faulting module", f?.module && el("span", { class: "mono" }, `${f.module} +${f.offset}`), f?.module && f.version ? ` (version ${f.version})` : null,
+        f?.note && el("div", {}, f.note)),
+      ...row("Exception", f && [f.code, f.code_name, f.access].filter(Boolean).join(", ")),
+      ...row("Mods named", c.mod_names.length ? el("span", {}, el("b", {}, c.mod_names.join(", ")), " ", graphButton(c.mod_ids, `Crash report ${fmtTime(c.time_unix)}`)) : null),
+      ...row("Game patch", c.game_patch),
+      ...row("GPU", [c.gpu, c.vram_used_mb && c.vram_total_mb ? `${gb(c.vram_used_mb)} of ${gb(c.vram_total_mb)} video memory in use` : null].filter(Boolean).join(", ")),
+      ...row("Memory", c.out_of_memory ? "The engine reported that it ran out of memory." : null),
+      ...row("Quest step", c.quest && el("span", { class: "mono" }, c.quest)),
+      ...row("Position", c.position && `${c.position}${c.in_vehicle ? ", in a vehicle" : ""}`),
+      ...row("Plugins loaded", c.plugins.length ? el("span", { class: "mono" }, c.plugins.join(", ")) : null),
+      ...row("Files", ...files.flatMap((b, i) => [i ? " " : "", b])),
+    ),
+    el("p", { class: "muted mono" }, c.folder),
+    el("div", { class: "row" },
+      el("button", { onclick: (e) => busy(e.target, () => invoke("open_crash_report", { gameId: currentGame.id, folder: c.folder })) }, "Open folder")));
+}
+
+function renderCrashReports(reports, sessionKnown) {
+  if (!reports.length) return $("#crash-reports").replaceChildren();
+  // The newest report starts open when it is from the last session.
+  const card = (c, i) => crashReportCard(c, sessionKnown, i === 0 && sessionKnown && c.last_session);
+  const older = reports.slice(SHOWN_REPORTS);
+  $("#crash-reports").replaceChildren(el("h3", {}, `Crash reports (${reports.length})`), ...reports.slice(0, SHOWN_REPORTS).map(card),
+    ...(older.length ? [el("details", {}, el("summary", {}, `Older crash reports (${older.length})`), ...older.map((c) => crashReportCard(c, sessionKnown, false)))] : []));
+}
+
 // Known problem mods and messages from the modding wiki.
 function knownIssueCard(k) {
   return el("div", { class: `card finding ${k.severity}` },
@@ -1198,7 +1256,8 @@ function renderCrash(r) {
   const ids = suspectIds(r);
   const scope = window.netScope?.() || null;
   const issues = scope ? r.issues.filter((i) => i.mod_ids.some((id) => scope.has(id))) : r.issues;
-  scopeNote($("#crash-scope"), scope, issues.length, r.issues.length, "log lines");
+  const reports = scope ? r.crash_reports.filter((c) => c.mod_ids.some((id) => scope.has(id))) : r.crash_reports;
+  scopeNote($("#crash-scope"), scope, issues.length + reports.length, r.issues.length + r.crash_reports.length, "log lines and crash reports");
   const current = issues.filter((i) => i.last_session);
   const earlier = issues.filter((i) => !i.last_session);
   const errors = current.filter((i) => i.level === "error");
@@ -1208,12 +1267,17 @@ function renderCrash(r) {
     s ? el("p", {}, "Last game session: started ", el("b", {}, fmtTime(s.started_unix)), ", last log written ", el("b", {}, fmtTime(s.last_write_unix)),
       s.crashed ? el("span", {}, ", and the game ", el("b", {}, "crashed"), ".") : ".")
       : el("p", { class: "muted" }, "No launch log with a start time found, so the last session can't be separated: errors from all sessions are listed together."),
-    r.latest_crash ? el("p", {}, "Latest crash report: ", el("b", {}, fmtTime(r.latest_crash.modified_unix))) : el("p", {}, "No crash reports found."),
+    r.crash_reports.length
+      ? el("p", {}, "Latest crash report: ", el("b", {}, fmtTime(r.crash_reports[0].time_unix)))
+      : el("p", {}, "No crash reports found", r.report_queues.length
+        ? [" in ", ...r.report_queues.flatMap((q, i) => [i ? " or " : "", el("span", { class: "mono" }, q)]), "."]
+        : ": no ReportQueue folder exists yet."),
     r.suspects.length
       ? el("p", {}, "Mods named in errors: ", ...r.suspects.flatMap(([name, n], i) => [i ? ", " : "", el("b", {}, name), ` (${n})`]), " ",
-        graphButton([...new Set(r.suspects.flatMap(([name]) => [...(ids.get(name) || [])]))], "Mods named in log errors"))
-      : el("p", { class: "muted" }, errors.length ? "None of the errors name an installed mod." : "No errors in the logs from the last session."),
+        graphButton([...new Set(r.suspects.flatMap(([name]) => [...(ids.get(name) || [])]))], "Mods named in errors and crash reports"))
+      : el("p", { class: "muted" }, errors.length || s?.crashed ? "None of the errors name an installed mod." : "No errors in the logs from the last session."),
   ));
+  renderCrashReports(reports, !!s);
   renderTimeline(r.timeline);
   $("#crash-known").replaceChildren(...(r.known_issues.length ? [el("h3", {}, "Known problems"), ...r.known_issues.map(knownIssueCard)] : []));
   const group = (title, items, cls) => items.length ? el("div", { class: `card finding ${cls}` },
@@ -1224,7 +1288,8 @@ function renderCrash(r) {
     el("p", { class: "muted" }, "Written before the last game start. Not reproduced in the last session, so they may already be resolved."),
     issueList(earlier)) : null;
   $("#crash-issues").replaceChildren(...[group(`Errors ${label}`.trim(), errors, "error"), group(`Warnings ${label}`.trim(), warnings, "warning"), older].filter(Boolean));
-  $("#crash-logs").replaceChildren(...r.logs.map((l) => el("tr", {},
+  // Crash report files are listed under their report.
+  $("#crash-logs").replaceChildren(...r.logs.filter((l) => !l.name.startsWith("crash-report/")).map((l) => el("tr", {},
     el("td", { class: "mono" }, el("button", { class: "link", style: "margin: 0", title: "Show this log", onclick: (e) => busy(e.target, () => showLog(l.name)) }, l.name)),
     el("td", {}, fmtSize(l.size)), el("td", {}, fmtTime(l.modified_unix)),
     el("td", { class: "actions" },
