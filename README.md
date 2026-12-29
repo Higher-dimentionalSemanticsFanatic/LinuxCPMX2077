@@ -161,7 +161,7 @@ Screenshots show sample data, with file locations blurred.
   section under Installed mods lists what the Ultra+ team's page recommends next to
   it and what conflicts with it, marks what you have, and queues the missing
   ones. Installed conflicts also show as known problems in Netrunner.
-- **Patch-note check**: a section under Installed mods lists each mod's last
+- **Patch-note cross-reference**: a section under Installed mods lists each mod's last
   update (Nexus page or newest release) against the official patch notes
   (built in, 1.04 to 2.51): which game patches came out since, warnings for
   script mods older than Update 2.0's rework and outdated core frameworks,
@@ -247,8 +247,10 @@ Screenshots show sample data, with file locations blurred.
   (the CLI on Linux and Windows, the editor on Windows), shows whether the
   .NET runtime the CLI needs is installed, lists an archive's files, and
   checks radio station icons by reading them back.
-- **Crashes & logs**: reads the game's crash reports in the Proton prefix
-  (`REDEngine/ReportQueue`), the CET, RED4ext, ArchiveXL, TweakXL, Codeware and
+- **Crashes & logs**: lists every REDengine crash report in the Proton prefix
+  (`REDEngine/ReportQueue`) with what the game reported, the module it crashed
+  in (from the crash dump), the mods named, GPU memory and the tracked quest
+  step; reads the CET, RED4ext, ArchiveXL, TweakXL, Codeware and
   redscript logs (plus per-mod CET logs and Proton's `steam-1091500.log`),
   sorts errors by game session (the last one first), names the installed mod
   each one mentions, and explains known messages in plain words. A startup
@@ -267,9 +269,9 @@ Screenshots show sample data, with file locations blurred.
   log in on nexusmods.com in your browser and the app receives an API key; your
   password never goes through the app. Pasting a personal API key works too.
   Keys live only in the system keyring (Secret Service), never in a file.
-- **Browse Nexus Mods in the app**: search by name, sort by best match,
-  endorsements, downloads or date (paged), and open Nexus' Trending, Latest
-  added and Latest updated lists. A mod's page shows its description as plain
+- **Browse Nexus Mods in the app**: search by name, and sort the matches or
+  all mods with the Trending, Latest added, Latest updated, Most endorsed and
+  Most downloaded buttons (paged). A mod's page shows its description as plain
   text, stats and files grouped as on the website (old versions folded away),
   with mods you already have marked “installed”. Click an author's name to list
   all their mods. Adult-flagged mods are hidden unless you turn them on in
@@ -289,7 +291,7 @@ Screenshots show sample data, with file locations blurred.
   fetched twice: the app installs the copy you have.
 - **GitHub as a second source**: the core frameworks (CET, RED4ext,
   redscript, ArchiveXL, TweakXL, Codeware) and many mods ship as GitHub
-  releases. Switch “Get mods” to GitHub to search, or paste `owner/repo` or a
+  releases. Pick the GitHub tile in Get mods to search, or paste `owner/repo` or a
   repository URL, see its releases and download an asset. A download is only
   accepted from GitHub's own hosts and must match the SHA-256 digest GitHub
   publishes for the asset; it then goes through the same installer. Sources

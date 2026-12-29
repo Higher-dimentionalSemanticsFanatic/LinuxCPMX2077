@@ -125,7 +125,7 @@ function fmtSize(n) {
 // patch notes) and Get mods holds Modpacks, each a collapsible submenu in
 // the sidebar.
 let modsSub = "list";
-const MODS_TITLES = { list: "Installed mods", reshade: "ReShade", optiscaler: "OptiScaler FSR4.1.1 Lite", radio: "RadioEXT", ultraplus: "Ultra+ recommendations", patchnotes: "Patch-note check" };
+const MODS_TITLES = { list: "Installed mods", reshade: "ReShade", optiscaler: "OptiScaler FSR4.1.1 Lite", radio: "RadioEXT", ultraplus: "Ultra+ recommendations", patchnotes: "Patch-note cross-reference" };
 document.querySelectorAll("nav button[data-tab]").forEach((b) =>
   b.addEventListener("click", () => showTab(b.dataset.tab, b.dataset.sub)));
 const navOpen = loadPref("navOpen", { mods: true, nexus: true });
@@ -452,7 +452,23 @@ function sourceLabel(m) {
   if (m.source === "adopted") return "Adopted";
   const info = sourceInfos.find((s) => s.id === m.source);
   if (info) return m.source_ref ? `${info.label} ${m.source_ref}` : info.label;
-  return "Manual";
+  return "Local";
+}
+
+// Logos for the source tiles and source badges.
+const SOURCE_LOGOS = { nexus: "img/nexusmods.png", github: "img/github.svg", local: "img/local.svg" };
+
+// The logo next to sourceLabel(m), if that source has one.
+function sourceLogo(m) {
+  if (m.source === "optiscaler") return SOURCE_LOGOS.github;
+  if (sourceLabel(m) === "Local") return SOURCE_LOGOS.local;
+  return SOURCE_LOGOS[m.source] || null;
+}
+
+function sourceBadge(m) {
+  const logo = sourceLogo(m);
+  return el("span", { class: "badge source-badge" },
+    logo ? el("img", { src: logo, alt: "" }) : null, el("span", {}, sourceLabel(m)));
 }
 
 const SORT_KEYS = {
@@ -584,6 +600,7 @@ function modPageButton(m) {
   const nexus = m.source === "nexus" && m.nexus_mod_id;
   if (!nexus && !(m.source_ref && sourceInfos.some((s) => s.id === m.source))) return null;
   return el("button", {
+    class: "mod-page",
     title: "Open this mod's page in Get mods: description, files and requirements",
     onclick: (e) => busy(e.target, async () => {
       await selectSource(nexus ? "nexus" : m.source, false);
@@ -595,13 +612,13 @@ function modPageButton(m) {
 }
 
 // The game was patched since the mod went in: red when an update or the
-// patch-note check names the mod, plain otherwise.
+// patch-note cross-reference names the mod, plain otherwise.
 function staleBadge(m, up) {
   const age = patchAges.get(m.id);
   const flagged = up || (age && (age.patches_since.length || age.notes.length));
   return el("div", { class: `badge${flagged ? " bad" : ""}`,
     title: `Installed on build ${m.game_build_id}; the game is now build ${currentGame.install.build_id}. `
-      + (flagged ? "An update or the patch-note check names this mod." : "No update; last update after every installed game patch.") },
+      + (flagged ? "An update or the patch-note cross-reference names this mod." : "No update; last update after every installed game patch.") },
   "game updated since");
 }
 
@@ -624,7 +641,7 @@ function modRow(m) {
         el("img", { class: "nx-src", src: "img/nexusmods.png", alt: "Nexus Mods category:" }), m.category)
       : null),
     el("td", {}, m.version || "—", up ? el("div", { class: "badge ok" }, `${up.to_stable ? "stable " : ""}${up.latest} available`) : null),
-    el("td", {}, el("span", { class: "badge" }, sourceLabel(m))),
+    el("td", {}, sourceBadge(m)),
     el("td", {}, m.file_count),
     el("td", { class: "date", title: m.installed_at ? `${fmtDbTime(m.installed_at)} (${m.installed_at} UTC)` : "" }, fmtDbDate(m.installed_at)),
     el("td", {}, m.game_version || "—",
@@ -954,14 +971,21 @@ function reportInstall(r, note) {
   toast(lines.join("\n"));
 }
 
-$("#install-file").addEventListener("click", (e) => busy(e.target, async () => {
+// Installed mods and Get mods › Local archive both install from disk.
+async function installFromArchive() {
   if (!currentGame) throw "Select a game first";
   const path = await dialog.open({ title: "Choose a mod archive", filters: [{ name: "Archives", extensions: ["zip", "7z", "rar"] }] });
   if (!path) return;
   const r = await invoke("install_archive", { gameId: currentGame.id, path, name: null, overwrite: $("#overwrite").checked });
   await handleOutcome(r);
   loadMods();
-}));
+}
+$("#install-file").addEventListener("click", (e) => busy(e.target, installFromArchive));
+$("#local-install").addEventListener("click", (e) => busy(e.target, installFromArchive));
+// One setting, shown in both places.
+for (const [box, other] of [["#overwrite", "#local-overwrite"], ["#local-overwrite", "#overwrite"]]) {
+  $(box).addEventListener("change", () => { $(other).checked = $(box).checked; });
+}
 
 // ---- compatibility ------------------------------------------------------
 const FRAMEWORK_NAMES = { cet: "CET", red4ext: "RED4ext", redscript: "redscript", archivexl: "ArchiveXL", tweakxl: "TweakXL", codeware: "Codeware", redmod: "REDmod" };
@@ -1032,7 +1056,7 @@ function graphButton(modIds, label) {
 // Mod ids of every log line that names a suspect, by suspect name.
 function suspectIds(crash) {
   const ids = new Map();
-  for (const i of crash.issues) i.mod_names.forEach((n, k) => {
+  for (const i of [...crash.issues, ...crash.crash_reports]) i.mod_names.forEach((n, k) => {
     if (!ids.has(n)) ids.set(n, new Set());
     if (i.mod_ids[k] !== undefined) ids.get(n).add(i.mod_ids[k]);
   });
@@ -1063,8 +1087,11 @@ function renderProblems(analysis, crash) {
     const first = crash.timeline.find((s) => s.first_problem);
     if (first) lines.push(el("li", {}, el("b", {}, "Start here: "), `${first.title}: ${first.summary} `,
       el("button", { class: "link inline", onclick: () => window.netPanelShow("crashes", "crash-timeline") }, "See the startup steps")));
-    if (crash.session?.crashed) lines.push(el("li", {}, "The game crashed in the last session (", fmtTime(crash.latest_crash?.modified_unix), ")"));
-    else if (crash.latest_crash && !crash.session) lines.push(el("li", {}, "Latest crash report: ", el("b", {}, fmtTime(crash.latest_crash.modified_unix))));
+    const newest = crash.crash_reports[0];
+    if (newest && (crash.session?.crashed || !crash.session)) lines.push(el("li", {},
+      crash.session ? `The game crashed in the last session (${fmtTime(newest.time_unix)}): ` : `Latest crash report (${fmtTime(newest.time_unix)}): `,
+      el("b", {}, crashHeadline(newest)), " ",
+      el("button", { class: "link inline", onclick: () => window.netPanelShow("crashes", "crash-reports") }, "See the crash report")));
     if (errors) lines.push(el("li", {}, `${errors} error${errors === 1 ? "" : "s"} in the logs${crash.session ? " from the last session" : ""}`));
     const known = crash.known_issues.filter((k) => k.severity !== "info");
     if (known.length) lines.push(el("li", {}, `${known.length} known problem${known.length === 1 ? "" : "s"}: `, known.map((k) => k.title).join("; "), " ",
@@ -1136,6 +1163,61 @@ function fmtTime(unix) {
 
 const STEP_ICON = { ok: "✓", warning: "!", failed: "✗", not_run: "–", not_installed: "○", unknown: "?" };
 
+// One line for a crash report: what the game reported and where.
+function crashHeadline(c) {
+  const code = c.expression?.match(/EXCEPTION_\w+/)?.[0];
+  const what = /gpu crash/i.test(c.message || "") ? "GPU crash"
+    : [c.reason, code].filter(Boolean).join(": ") || c.fault?.code_name || (c.has_dump ? "Crash dump only" : "No error text");
+  return c.fault?.module ? `${what} in ${c.fault.module}` : what;
+}
+
+const SHOWN_REPORTS = 5;
+
+function crashReportCard(c, sessionKnown, open) {
+  const f = c.fault;
+  const row = (label, ...value) => value.some(Boolean) ? [el("dt", {}, label), el("dd", {}, ...value)] : [];
+  const gb = (mb) => `${(mb / 1024).toFixed(1)} GB`;
+  const files = c.files.map((name) => el("button", { class: "link inline", title: "Show this file",
+    onclick: (e) => busy(e.target, () => showLog(name)) }, name.split("/").slice(2).join("/")));
+  return el("details", { class: "card finding crash-report " + (c.last_session && sessionKnown ? "error" : "info"), ...(open ? { open: "" } : {}) },
+    el("summary", {},
+      el("b", {}, fmtTime(c.time_unix)), " · ", crashHeadline(c),
+      c.mod_names.length ? [" · ", el("b", {}, c.mod_names.join(", "))] : null,
+      sessionKnown && c.last_session ? el("span", { class: "step-badge" }, "Last session") : null,
+      c.same_fault > 1 ? el("span", { class: "muted" }, ` · same spot in ${c.same_fault} reports`) : null),
+    el("dl", { class: "crash-facts" },
+      ...row("Error reason", c.reason),
+      ...row("Expression", c.expression && el("span", { class: "mono" }, c.expression)),
+      ...row("Message", c.message && el("span", { class: "mono" }, c.message)),
+      ...row("Source file", c.source_file && el("span", { class: "mono" }, c.source_file)),
+      ...row("Meaning", c.meaning),
+      ...row("What to do", c.fix),
+      ...row("Faulting module", f?.module && el("span", { class: "mono" }, `${f.module} +${f.offset}`), f?.module && f.version ? ` (version ${f.version})` : null,
+        f?.note && el("div", {}, f.note)),
+      ...row("Exception", f && [f.code, f.code_name, f.access].filter(Boolean).join(", ")),
+      ...row("Mods named", c.mod_names.length ? el("span", {}, el("b", {}, c.mod_names.join(", ")), " ", graphButton(c.mod_ids, `Crash report ${fmtTime(c.time_unix)}`)) : null),
+      ...row("Game patch", c.game_patch),
+      ...row("GPU", [c.gpu, c.vram_used_mb && c.vram_total_mb ? `${gb(c.vram_used_mb)} of ${gb(c.vram_total_mb)} video memory in use` : null].filter(Boolean).join(", ")),
+      ...row("Memory", c.out_of_memory ? "The engine reported that it ran out of memory." : null),
+      ...row("Quest step", c.quest && el("span", { class: "mono" }, c.quest)),
+      ...row("Position", c.position && `${c.position}${c.in_vehicle ? ", in a vehicle" : ""}`),
+      ...row("Plugins loaded", c.plugins.length ? el("span", { class: "mono" }, c.plugins.join(", ")) : null),
+      ...row("Files", ...files.flatMap((b, i) => [i ? " " : "", b])),
+    ),
+    el("p", { class: "muted mono" }, c.folder),
+    el("div", { class: "row" },
+      el("button", { onclick: (e) => busy(e.target, () => invoke("open_crash_report", { gameId: currentGame.id, folder: c.folder })) }, "Open folder")));
+}
+
+function renderCrashReports(reports, sessionKnown) {
+  if (!reports.length) return $("#crash-reports").replaceChildren();
+  // The newest report starts open when it is from the last session.
+  const card = (c, i) => crashReportCard(c, sessionKnown, i === 0 && sessionKnown && c.last_session);
+  const older = reports.slice(SHOWN_REPORTS);
+  $("#crash-reports").replaceChildren(el("h3", {}, `Crash reports (${reports.length})`), ...reports.slice(0, SHOWN_REPORTS).map(card),
+    ...(older.length ? [el("details", {}, el("summary", {}, `Older crash reports (${older.length})`), ...older.map((c) => crashReportCard(c, sessionKnown, false)))] : []));
+}
+
 // Known problem mods and messages from the modding wiki.
 function knownIssueCard(k) {
   return el("div", { class: `card finding ${k.severity}` },
@@ -1174,7 +1256,8 @@ function renderCrash(r) {
   const ids = suspectIds(r);
   const scope = window.netScope?.() || null;
   const issues = scope ? r.issues.filter((i) => i.mod_ids.some((id) => scope.has(id))) : r.issues;
-  scopeNote($("#crash-scope"), scope, issues.length, r.issues.length, "log lines");
+  const reports = scope ? r.crash_reports.filter((c) => c.mod_ids.some((id) => scope.has(id))) : r.crash_reports;
+  scopeNote($("#crash-scope"), scope, issues.length + reports.length, r.issues.length + r.crash_reports.length, "log lines and crash reports");
   const current = issues.filter((i) => i.last_session);
   const earlier = issues.filter((i) => !i.last_session);
   const errors = current.filter((i) => i.level === "error");
@@ -1184,12 +1267,17 @@ function renderCrash(r) {
     s ? el("p", {}, "Last game session: started ", el("b", {}, fmtTime(s.started_unix)), ", last log written ", el("b", {}, fmtTime(s.last_write_unix)),
       s.crashed ? el("span", {}, ", and the game ", el("b", {}, "crashed"), ".") : ".")
       : el("p", { class: "muted" }, "No launch log with a start time found, so the last session can't be separated: errors from all sessions are listed together."),
-    r.latest_crash ? el("p", {}, "Latest crash report: ", el("b", {}, fmtTime(r.latest_crash.modified_unix))) : el("p", {}, "No crash reports found."),
+    r.crash_reports.length
+      ? el("p", {}, "Latest crash report: ", el("b", {}, fmtTime(r.crash_reports[0].time_unix)))
+      : el("p", {}, "No crash reports found", r.report_queues.length
+        ? [" in ", ...r.report_queues.flatMap((q, i) => [i ? " or " : "", el("span", { class: "mono" }, q)]), "."]
+        : ": no ReportQueue folder exists yet."),
     r.suspects.length
       ? el("p", {}, "Mods named in errors: ", ...r.suspects.flatMap(([name, n], i) => [i ? ", " : "", el("b", {}, name), ` (${n})`]), " ",
-        graphButton([...new Set(r.suspects.flatMap(([name]) => [...(ids.get(name) || [])]))], "Mods named in log errors"))
-      : el("p", { class: "muted" }, errors.length ? "None of the errors name an installed mod." : "No errors in the logs from the last session."),
+        graphButton([...new Set(r.suspects.flatMap(([name]) => [...(ids.get(name) || [])]))], "Mods named in errors and crash reports"))
+      : el("p", { class: "muted" }, errors.length || s?.crashed ? "None of the errors name an installed mod." : "No errors in the logs from the last session."),
   ));
+  renderCrashReports(reports, !!s);
   renderTimeline(r.timeline);
   $("#crash-known").replaceChildren(...(r.known_issues.length ? [el("h3", {}, "Known problems"), ...r.known_issues.map(knownIssueCard)] : []));
   const group = (title, items, cls) => items.length ? el("div", { class: `card finding ${cls}` },
@@ -1200,7 +1288,8 @@ function renderCrash(r) {
     el("p", { class: "muted" }, "Written before the last game start. Not reproduced in the last session, so they may already be resolved."),
     issueList(earlier)) : null;
   $("#crash-issues").replaceChildren(...[group(`Errors ${label}`.trim(), errors, "error"), group(`Warnings ${label}`.trim(), warnings, "warning"), older].filter(Boolean));
-  $("#crash-logs").replaceChildren(...r.logs.map((l) => el("tr", {},
+  // Crash report files are listed under their report.
+  $("#crash-logs").replaceChildren(...r.logs.filter((l) => !l.name.startsWith("crash-report/")).map((l) => el("tr", {},
     el("td", { class: "mono" }, el("button", { class: "link", style: "margin: 0", title: "Show this log", onclick: (e) => busy(e.target, () => showLog(l.name)) }, l.name)),
     el("td", {}, fmtSize(l.size)), el("td", {}, fmtTime(l.modified_unix)),
     el("td", { class: "actions" },
@@ -1646,7 +1735,7 @@ async function runBrowse(next, refresh = false) {
   browse = next;
   const req = ++browseReq;
   document.querySelectorAll("#nexus-browse .chips button").forEach((b) =>
-    b.classList.toggle("active", !next.text && !next.uploaderId && b.dataset.sort === next.sort));
+    b.classList.toggle("active", !next.uploaderId && b.dataset.sort === next.sort));
   if (!next.uploaderId) $("#author-head").classList.add("hidden");
   $("#nexus-result").classList.add("hidden");
   $("#nexus-list").classList.remove("hidden");
@@ -1850,20 +1939,24 @@ function selectedCategory() {
   return Number($("#nexus-category").value) || null;
 }
 
-function searchFromInputs(offset = 0) {
-  if (!$("#nexus-search").value.trim() && $("#nexus-sort").value === "relevance") $("#nexus-sort").value = "endorsements";
-  return { text: $("#nexus-search").value.trim(), sort: $("#nexus-sort").value, offset, category: selectedCategory() };
+// The list for what is in the search box. Newly typed text, and Search or Enter
+// (`rank`), order by best match; otherwise the order on screen stays. Without
+// text, best match is most endorsed.
+function searchFromInputs(rank = false) {
+  const text = $("#nexus-search").value.trim();
+  let sort = text && (rank || text !== browse?.text) ? "relevance" : browse?.sort ?? "relevance";
+  if (!text && sort === "relevance") sort = "endorsements";
+  return { text, sort, offset: 0, category: selectedCategory() };
 }
 
-$("#nexus-search-go").addEventListener("click", (e) => busy(e.target, () => runBrowse(searchFromInputs())));
+$("#nexus-search-go").addEventListener("click", (e) => busy(e.target, () => runBrowse(searchFromInputs(true))));
 $("#nexus-search").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") busy(null, () => runBrowse(searchFromInputs()));
+  if (e.key === "Enter") busy(null, () => runBrowse(searchFromInputs(true)));
 });
-document.querySelectorAll("#nexus-browse .chips button").forEach((b) => b.addEventListener("click", () => busy(b, () => {
-  $("#nexus-search").value = "";
-  $("#nexus-sort").value = b.dataset.sort;
-  return runBrowse({ text: "", sort: b.dataset.sort, offset: 0, category: selectedCategory() });
-})));
+// Sort buttons: they order the results for the text in the search box, or all
+// mods when it is empty.
+document.querySelectorAll("#nexus-browse .chips button").forEach((b) => b.addEventListener("click", () => busy(b, () =>
+  runBrowse({ text: $("#nexus-search").value.trim(), sort: b.dataset.sort, offset: 0, category: selectedCategory() }))));
 $("#nexus-category").addEventListener("change", () => busy(null, () => runBrowse(searchFromInputs())));
 $("#nexus-first").addEventListener("click", (e) => busy(e.target, () => goToPage(1)));
 $("#nexus-prev").addEventListener("click", (e) => busy(e.target, () => goToPage(browse.offset / perPage)));
@@ -2445,9 +2538,17 @@ let sourceReq = 0;
 
 async function loadSources() {
   sourceInfos = await invoke("source_list");
+  const tile = (id, name, note, title = note) => el("button", { "data-source": id, role: "tab", title },
+    SOURCE_LOGOS[id] ? el("span", { class: "source-logo" }, el("img", { src: SOURCE_LOGOS[id], alt: "" })) : null,
+    el("span", { class: "source-text" },
+      el("span", { class: "source-name" }, name),
+      el("span", { class: "source-note" }, note)),
+    el("span", { class: "source-mark" }, "Selected"));
+  const notes = { github: "Frameworks and mods from releases" };
   $("#source-switch").replaceChildren(
-    el("button", { "data-source": "nexus", role: "tab" }, "Nexus Mods"),
-    ...sourceInfos.map((s) => el("button", { "data-source": s.id, role: "tab", title: s.description }, s.label)));
+    tile("nexus", "Nexus Mods", "Search and browse nexusmods.com"),
+    ...sourceInfos.map((s) => tile(s.id, s.label, notes[s.id] || s.description, s.description)),
+    tile("local", "Local archive", "A .zip, .7z or .rar on this computer"));
   document.querySelectorAll("#source-switch button").forEach((b) =>
     b.addEventListener("click", () => busy(null, () => selectSource(b.dataset.source))));
   const saved = loadPref("source", "nexus");
@@ -2456,10 +2557,17 @@ async function loadSources() {
 
 async function selectSource(id, load = true) {
   currentSource = id;
-  savePref("source", id);
-  document.querySelectorAll("#source-switch button").forEach((b) => b.classList.toggle("active", b.dataset.source === id));
+  // Not saved for the local archive: the next start opens on a list of mods.
+  if (id !== "local") savePref("source", id);
+  document.querySelectorAll("#source-switch button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.source === id);
+    b.setAttribute("aria-selected", String(b.dataset.source === id));
+  });
   $("#source-nexus").classList.toggle("hidden", id !== "nexus");
-  $("#source-other").classList.toggle("hidden", id === "nexus");
+  $("#source-other").classList.toggle("hidden", id === "nexus" || id === "local");
+  $("#source-local").classList.toggle("hidden", id !== "local");
+  renderSelectBar();
+  if (id === "local") return;
   if (id === "nexus") {
     if (load && nexusUser && !browse) await runBrowse(startList());
     return;
@@ -2693,7 +2801,7 @@ function toggleSelected(seed, card) {
 
 function renderSelectBar() {
   const n = selection.size;
-  $("#select-bar").classList.toggle("hidden", !selectMode && !n);
+  $("#select-bar").classList.toggle("hidden", !n && (!selectMode || currentSource === "local"));
   $("#select-count").textContent = n ? `${n} mod${n === 1 ? "" : "s"} selected` : "Click mods to select them";
   $("#select-note").textContent = n && !nexusUser?.is_premium && [...selection.values()].some((s) => s.kind === "nexus")
     ? "Nexus mods open one by one in the Nexus window." : "";
@@ -3331,7 +3439,7 @@ function renderDownloads() {
       el("td", {}, newest.version || "—", " ", newest.channel === "stable" ? null : channelBadge(newest.channel),
         channels.length > 1 ? el("div", { class: "muted small" }, channels.join(", ")) : null),
       el("td", {}, [...new Set(entries.map((e) => e.game_version).filter(Boolean))].join(", ") || "—"),
-      el("td", {}, ...sourcesOf(entries).flatMap((s) => [el("span", { class: "badge" }, s), " "])),
+      el("td", {}, ...sourcesOf(entries).flatMap((m) => [sourceBadge(m), " "])),
       el("td", {}, fmtSize(entries.reduce((n, e) => n + e.size, 0))),
       dateCell(entries.map((e) => e.downloaded_at).sort().pop()),
       dateCell(installedEntry && installedFor(installedEntry).installed_at),
@@ -3362,7 +3470,8 @@ function installedFor(d) {
   return downloadsInstalled.find((x) => x.archive_sha256 && x.archive_sha256 === d.sha256);
 }
 
-const sourcesOf = (entries) => [...new Set(entries.map((e) => sourceLabel({ ...e, source: e.source || "nexus" })))];
+// One entry per source an item's files came from, for its badges.
+const sourcesOf = (entries) => [...new Map(entries.map((e) => ({ ...e, source: e.source || "nexus" })).map((e) => [sourceLabel(e), e])).values()];
 
 // `mixed`: the folder holds files from several sources, so each row names its own.
 function downloadRow(d, depth, mixed = false) {
@@ -3381,7 +3490,7 @@ function downloadRow(d, depth, mixed = false) {
     el("td", {}, d.version || "—", " ", channelBadge(d.channel),
       up ? el("div", { class: "badge ok" }, `${up.latest} available`) : null),
     el("td", {}, d.game_version || "—"),
-    el("td", {}, depth && !mixed ? null : el("span", { class: "badge" }, sourceLabel({ ...d, source: d.source || "nexus" }))),
+    el("td", {}, depth && !mixed ? null : sourceBadge({ ...d, source: d.source || "nexus" })),
     el("td", {}, fmtSize(d.size)),
     dateCell(d.downloaded_at),
     dateCell(m?.installed_at),

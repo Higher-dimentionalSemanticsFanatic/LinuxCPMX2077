@@ -8,6 +8,7 @@ pub mod app_update;
 pub mod archive;
 pub mod cleanup;
 pub mod crash;
+pub mod crash_reports;
 pub mod db;
 pub mod dependencies;
 pub mod desktop;

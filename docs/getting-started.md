@@ -84,7 +84,7 @@ Most mods need some of the frameworks, so install them first.
 
 Click **Install missing frameworks** under the Frameworks list in the Game
 panel (or in the First setup checklist). The same button is in **Get mods**
-with the source at the top right switched to **GitHub**.
+with the **GitHub** tile selected under **Mod source**.
 
 Each one is downloaded from its official GitHub release, checked against the
 SHA-256 digest GitHub publishes, and installed in the right order (for
@@ -167,8 +167,9 @@ Nexus and another from the **GitHub** list.
 If the mod ships a FOMOD installer, a wizard opens and asks which options you
 want, the same way it would on Windows.
 
-You can also install an archive you already have: **Installed mods →
-Install from archive…** and pick a `.zip`, `.7z` or `.rar`.
+You can also install an archive you already have: **Get mods → Local archive →
+Install from archive…** (or the button of the same name in **Installed mods**)
+and pick a `.zip`, `.7z` or `.rar`.
 
 ## 7. Get several mods at once
 
@@ -202,7 +203,9 @@ concerns that mod. The *Files* tab shows every file your mods installed and
 where it went, and *Launch options* explains each part of the line the Linux setup fixes wrote
 to Steam.
 
-If the game crashes or a framework does not load, see
+If the game crashes, the *Crashes & logs* tab lists each
+[crash report](user-guide.md#crash-reports) the game saved, newest first.
+If it still crashes or a framework does not load, see
 [Troubleshooting](user-guide.md#troubleshooting).
 To watch what the app does step by step (API requests, downloads,
 extractions, files moved), tick *Debug mode* in **Settings**: the
@@ -220,10 +223,10 @@ sidebar. **Pop out** moves it to its own window.
   runs at start-up).
 - After a game update, CPMX2077 clears the files built for the old version
   and lists the frameworks that need a new release (see [After a game
-  update](user-guide.md#after-a-game-update)). **Patch-note check** under **Installed
+  update](user-guide.md#after-a-game-update)). **Patch-note cross-reference** under **Installed
   mods** in the menu: it lists each mod's last update against the game
   patches, oldest first, and frameworks that need a newer release (see
-  [Patch-note check](user-guide.md#patch-note-check)).
+  [Patch-note cross-reference](user-guide.md#patch-note-cross-reference)).
 - Using Ultra+ for path tracing? Once it's installed, the **Ultra+
   recommendations** (under **Installed mods** in the menu) shows what its authors
   recommend with it and what conflicts with it.

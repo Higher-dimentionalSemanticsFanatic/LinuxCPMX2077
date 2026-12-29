@@ -100,7 +100,8 @@
     };
     badge($('#np-tabs [data-pane="summary"]'), setup, `${setup} setup problem${setup === 1 ? "" : "s"}`);
     badge($('#np-tabs [data-pane="conflicts"]'), errs + warns, `${errs} problems, ${warns} overlaps to check`);
-    badge($('#np-tabs [data-pane="crashes"]'), logErrs, `${logErrs} log errors from the last session`);
+    const crashed = !!c?.session?.crashed;
+    badge($('#np-tabs [data-pane="crashes"]'), logErrs + (crashed ? 1 : 0), `${crashed ? "Crashed in the last session, " : ""}${logErrs} log errors from the last session`);
     const sel = scopeIds();
     const item = (cls, text) => el("span", { class: `s ${cls}` }, text);
     strip.replaceChildren(...[
@@ -109,6 +110,7 @@
         : [
           item(errs ? "bad" : "ok", `■ ${errs} problem${errs === 1 ? "" : "s"}`),
           item(warns ? "warn" : "ok", `■ ${warns} overlap${warns === 1 ? "" : "s"}`),
+          crashed ? item("bad", "■ game crashed") : null,
           item(logErrs ? "bad" : "ok", `■ ${logErrs} log error${logErrs === 1 ? "" : "s"}`),
           setup ? item("warn", `■ ${setup} setup`) : null,
         ],

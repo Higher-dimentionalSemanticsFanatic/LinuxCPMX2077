@@ -1,4 +1,4 @@
-// Patch-note check: each installed mod's last update (Nexus page or newest
+// Patch-note cross-reference: each installed mod's last update (Nexus page or newest
 // release; the installed file's date until those are read) against the
 // game's official patch notes (bundled list), with notes on reworked
 // systems, features a patch added, and frameworks. Also a badge on the mod's
@@ -82,7 +82,7 @@ function renderPatchNotes(r) {
     ? `Last updates read from Nexus and GitHub ${fmtAgo(r.dates_read_at)}.`
     : "Last updates not read: dates are installed file dates (Nexus file names) until Read release dates runs.";
   $("#patch-notes").replaceChildren(...[
-    el("p", {}, el("b", {}, "Patch-note check"), el("span", { class: "muted" }, ` · ${summary.join(" · ")}`)),
+    el("p", {}, el("b", {}, "Patch-note cross-reference"), el("span", { class: "muted" }, ` · ${summary.join(" · ")}`)),
     el("p", { class: "muted small" },
       `Each mod's last update compared with the official patch notes up to ${r.newest_patch} (list checked ${r.data_checked}). `, dates,
       " Warnings: script, CET, plugin or TweakXL mods last updated before Update 2.0's rework, and core frameworks older than a game patch with a newer release out. Hints only: no mod is changed or disabled."),

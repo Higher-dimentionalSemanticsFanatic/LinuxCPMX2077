@@ -34,7 +34,7 @@
         <button data-tab="mods" data-sub="optiscaler" class="hidden">OptiScaler FSR4.1.1 Lite</button>
         <button data-tab="mods" data-sub="radio" class="hidden">RadioEXT</button>
         <button data-tab="mods" data-sub="ultraplus" class="hidden">Ultra+ recommendations</button>
-        <button data-tab="mods" data-sub="patchnotes" class="hidden">Patch-note check</button>
+        <button data-tab="mods" data-sub="patchnotes" class="hidden">Patch-note cross-reference</button>
       </div>
       <div class="nav-group" data-tabs="nexus modpacks">
         <button data-tab="nexus" class="nav-parent">Get mods</button>
@@ -247,10 +247,9 @@
     <section id="tab-nexus" class="tab">
       <header>
         <h2>Get mods</h2>
-        <div id="source-switch" class="segmented" role="tablist" aria-label="Where to get mods from">
-          <button data-source="nexus" class="active" role="tab">Nexus Mods</button>
-        </div>
       </header>
+      <h3 id="source-label" class="source-label">Mod source</h3>
+      <div id="source-switch" class="source-picker" role="tablist" aria-labelledby="source-label"></div>
       <div id="source-nexus">
       <div id="nexus-login" class="card">
         <h3>Connect with an API key</h3>
@@ -276,14 +275,6 @@
         <div class="card">
           <div class="row">
             <input id="nexus-search" type="search" placeholder="Search Cyberpunk 2077 mods by name" maxlength="100">
-            <select id="nexus-sort" class="inline">
-              <option value="relevance">Best match</option>
-              <option value="trending">Trending</option>
-              <option value="endorsements">Most endorsed</option>
-              <option value="downloads">Most downloaded</option>
-              <option value="updated">Latest updated</option>
-              <option value="created">Latest added</option>
-            </select>
             <select id="nexus-category" class="inline" aria-label="Category"><option value="">All categories</option></select>
             <button id="nexus-search-go" class="primary">Search</button>
           </div>
@@ -369,6 +360,15 @@
           </div>
         </div>
         <div id="source-result" class="hidden"></div>
+      </div>
+      <div id="source-local" class="hidden">
+        <div class="card">
+          <p class="muted">Installs a mod archive that is already on this computer (.zip, .7z or .rar) into the selected game. Installed mods lists it with the source <i>Local</i>.</p>
+          <div class="row">
+            <button id="local-install" class="primary">Install from archive…</button>
+            <label class="check"><input type="checkbox" id="local-overwrite"> Allow overwriting other mods</label>
+          </div>
+        </div>
       </div>
       <div id="select-bar" class="card row hidden">
         <span id="select-count"></span>
@@ -623,9 +623,10 @@
     <section id="diag-crashes" class="diag-section np-pane" data-pane="crashes">
       <h3>Crashes &amp; logs</h3>
       <p id="crash-scope" class="np-scope-note hidden"></p>
-      <p class="muted">Reads the game's crash reports and the CET, RED4ext, ArchiveXL, TweakXL, Codeware and redscript logs,
-        and points out which installed mod each error mentions. Errors from the last time the game ran come first.</p>
+      <p class="muted">Reads the game's REDengine crash reports and the CET, RED4ext, ArchiveXL, TweakXL, Codeware and redscript logs,
+        and points out which installed mod each one names. Errors from the last time the game ran come first.</p>
       <div id="crash-summary"></div>
+      <div id="crash-reports"></div>
       <h3>Last start, step by step</h3>
       <ol id="crash-timeline" class="timeline"></ol>
       <div id="crash-known"></div>

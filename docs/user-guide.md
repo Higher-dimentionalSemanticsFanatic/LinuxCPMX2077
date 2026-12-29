@@ -10,7 +10,7 @@ archive…**). The selected tab is the amber one in the left menu.
 
 Two tabs have sections listed under them in the left menu: **Installed
 mods** (**Overview**, **ReShade**, **OptiScaler FSR4.1.1 Lite**, **RadioEXT**, **Ultra+
-recommendations**, **Patch-note check**) and **Get mods** (**Browse mods**,
+recommendations**, **Patch-note cross-reference**) and **Get mods** (**Browse mods**,
 **Modpacks**). **▾** next to the tab shows or hides its sections; the choice
 is kept. A section shows in the menu once it applies: ReShade and Patch-note
 check once a mod is installed, Ultra+ recommendations once Ultra+ is in the
@@ -241,7 +241,7 @@ removes it; the same buttons stay in the Game panel and Get mods.
 | Picture | The mod's thumbnail from its Nexus page, fetched once and saved in `~/.cache/cp2077-modmanager/thumbnails/` (Windows: `%LOCALAPPDATA%\cp2077-modmanager\thumbnails`), so the list shows it offline. Needs a connected Nexus account the first time; a plain box stands in for mods without a Nexus page or picture. Hidden when the window is narrower than 1400 px. The picture URL is checked against Nexus again after 30 days. |
 | **Name / Tags & category / Mod version / Source** | Click a heading to sort (*Tags & category* sorts by a mod's first tag, then its Nexus category). **Mod version** is the mod's own version (the game version is under **Installed on game**). A mod's tags show as chips: **+ Tag** (or **+** once it has one) adds one of your tags (see [Modpacks](#modpacks)), **×** on a chip takes it off. Dashed chips are suggested tags from the predefined tag set: click to add, **×** to dismiss. A mod can have any number of tags. The Nexus category is shown under them, behind a small Nexus Mods logo, so it isn't mistaken for a CPMX2077 tag. |
 | **Installed** | The date the mod went into this game (hover for the time). Click the heading to sort newest first, for example to find what was added before the game started crashing. For adopted mods (see [Not installed by CPMX2077](#not-installed-by-cpmx2077)) it is the date of their newest file. |
-| **Installed on game** | The game version when the mod went in. *game updated since* means the game has been patched since: red when an update or the patch-note check names the mod, plain when neither does (hover for both builds). A second badge comes from the [patch-note check](#patch-note-check): *updated before 2.1* (the mod's last update is older than that game patch; red for a warning), *predates game 2.51* (a core framework's file is older than a game patch and a newer release exists), *unlisted on Nexus*. Hover it for the details. |
+| **Installed on game** | The game version when the mod went in. *game updated since* means the game has been patched since: red when an update or the patch-note cross-reference names the mod, plain when neither does (hover for both builds). A second badge comes from the [patch-note cross-reference](#patch-note-cross-reference): *updated before 2.1* (the mod's last update is older than that game patch; red for a warning), *predates game 2.51* (a core framework's file is older than a game patch and a newer release exists), *unlisted on Nexus*. Hover it for the details. |
 | **Update to …** | Appears when a newer file is available. *Switch to stable …* appears when you run a pre-release and a stable release is out. |
 | **Mod page** | Opens the mod's page in **Get mods** (description, files, requirements), for mods from Nexus or GitHub. From there **Open on nexusmods.com** opens the website. Not shown for mods installed from an archive on disk. |
 | **Verify** | Re-hashes the mod's files and reports missing, edited or overridden ones. |
@@ -333,7 +333,7 @@ see at a glance which mods carry which tag.
 - **Group by**: **Tag** (one column per tag in your tag list order, then
   *No tags*), **Tag group** (one column per enabled group of the
   [predefined tag set](#modpacks), *Your tags* for your own tags, then *No
-  tags*), **Nexus category** (headings marked with the Nexus Mods logo), **Source** (Nexus, GitHub, Manual, …) or
+  tags*), **Nexus category** (headings marked with the Nexus Mods logo), **Source** (Nexus, GitHub, Local, …) or
   **Enabled / disabled**. The column heading shows the group's mod count.
 - A mod with several tags shows in each of its tag columns; the dots after
   its name are its other tags, in their colors.
@@ -544,11 +544,11 @@ can't be told apart by name. Installed conflicts and the setting notes also
 show under **Known problems** in the Netrunner panel's
 [Crashes & logs](#crashes--logs).
 
-### Patch-note check
+### Patch-note cross-reference
 
-![The Patch-note check section listing mods by last update](images/patch-note-check.png)
+![The Patch-note cross-reference section listing mods by last update](images/patch-note-check.png)
 
-The **Patch-note check** section (under Installed mods in the menu) compares
+The **Patch-note cross-reference** section (under Installed mods in the menu) compares
 each turned-on mod's **last update** with the game's official patch notes
 (cyberpunk.net), from Hotfix 1.04 to Patch 2.51. The list is built into the
 app; the line under the heading says when it was last compared with the
@@ -967,7 +967,7 @@ on its own the first time you show Overview for a game and runs the checks;
 Tabs: **Summary**, **Files**, **Conflicts**, **Mod interaction**, **Crashes &
 logs**, **Launch options**, **WolvenKit**. A red number on a tab counts what
 needs attention there: setup problems on Summary, problems and overlaps on
-Conflicts, log errors of the last session on Crashes & logs.
+Conflicts, log errors and a crash of the last session on Crashes & logs.
 
 **Follows the selection.** The panel is about the mods selected above, shown
 after **>** next to the title (*All mods* when none):
@@ -1096,7 +1096,7 @@ one *Framework* node, not a mod node plus a framework node.
 - **Group by** gathers nodes into groups: *Node type* (mods, frameworks, game
   classes, …), *Mod type* (what a mod's files are: Archive, Redscript,
   TweakXL, CET, RED4ext plugin, REDmod, or a mix such as "Archive + CET"),
-  *Tag*, *Nexus category* or *Source* (Nexus, GitHub, installed by hand).
+  *Tag*, *Nexus category* or *Source* (Nexus, GitHub, Local).
   *Nothing* turns grouping off. In the web, each group gets a dashed ring
   with its name and size; a mod with several tags sits between its tags'
   rings and is counted in each. In the flowchart, each group gets a heading
@@ -1158,13 +1158,21 @@ table. No AI is involved: this is a local index of the mods' files.
 
 ![Crashes & logs with the startup timeline and Start here on the step that failed](images/crashes.png)
 
-Reads the crash reports in the Proton prefix (`REDEngine/ReportQueue`), the
-CET, RED4ext, ArchiveXL, TweakXL, Codeware and redscript logs, per-mod CET
+Reads the game's REDengine crash reports
+(`AppData/Local/REDEngine/ReportQueue` in the game's Proton or Wine prefix),
+the CET, RED4ext, ArchiveXL, TweakXL, Codeware and redscript logs, per-mod CET
 logs and Proton's `steam-1091500.log`.
 
 - **Last game session.** The top card says when the game last started,
   when it last wrote a log, and whether it crashed. CPMX2077 works this out
   from the time stamps in the RED4ext, CET and redscript logs.
+- **Crash reports.** One entry per crash the game saved, newest first, with
+  the time, what the game reported, the module it crashed in, and the mods
+  named. **Last session** marks a crash from the last time the game ran, and
+  *same spot in N reports* means several crashes happened at the same place in
+  the same module. Select an entry to open it (see
+  [Crash reports](#crash-reports)). The five newest are listed; the rest are
+  under **Older crash reports**. The newest 100 are read.
 - **Last start, step by step.** One line per stage of a modded start, in the
   order the game runs them: *Mod loader (RED4ext)*, *RED4ext plugins*,
   *Script mods (redscript)*, *Cyber Engine Tweaks (CET)*, *Game file
@@ -1185,7 +1193,8 @@ logs and Proton's `steam-1091500.log`.
   mod installed twice. With Ultra+ installed, mods the Ultra+ team lists as
   conflicting with it show here too, with **Read more on the Ultra+ page**
   (see [Ultra+ recommendations](#ultra-recommendations)).
-- **Errors and warnings from the last session** come first, each matched to
+- **Errors and warnings from the last session** (from the logs) come first,
+  each matched to
   the installed mod it mentions, with the time it was written. Known messages
   (for example `EXCEPTION_ACCESS_VIOLATION`, `Gpu Crash`, "Failed to resolve
   address for hash" or a script error) get a plain explanation and **What to
@@ -1195,6 +1204,37 @@ logs and Proton's `steam-1091500.log`.
   sessions**: they were not reproduced in the last session, so they may
   already be resolved. If no launch log with a start time is found, errors
   from all sessions are listed together.
+
+#### Crash reports
+
+![A crash report with the error, the faulting module, the mod named, GPU memory and quest step](images/crash-report.png)
+
+The game saves a folder for every crash, named
+`Cyberpunk2077-<date>-<time>-…`. An entry shows what that folder holds; lines
+the report doesn't have are left out.
+
+| Line | What it is |
+| --- | --- |
+| **Error reason**, **Expression**, **Message**, **Source file** | The text of the report's `stacktrace.txt`. |
+| **Meaning**, **What to do** | A plain explanation, for messages that are known. |
+| **Faulting module** | The program file the crash happened in, the position inside it, and its version, read from the crash dump (`Cyberpunk2077.dmp`). |
+| **Exception** | The Windows error code and, for access violations, the address. |
+| **Mods named** | Installed mods that own the faulting module, or that the error text names. **Show in graph** lights them up. |
+| **Game patch**, **GPU**, **Memory** | The game version, the graphics card, the video memory in use, and whether the engine ran out of memory. |
+| **Quest step**, **Position** | The tracked quest step in the loaded save, and where the player was. |
+| **Plugins loaded** | The mod and framework plugins (`.dll`, `.asi`) that were loaded. |
+| **Files** | The report's text files; select one to read it. |
+
+**Open folder** opens the report's folder, for example to attach it to a bug
+report.
+
+The faulting module is where the game stopped, not proof of the cause. A crash
+inside `Cyberpunk2077.exe` can still come from a mod's files, and a framework
+such as TweakXL can crash on another mod's file. A module that belongs to a
+mod's own plugin is the strongest lead.
+
+With mods selected above, only the crash reports and log lines naming them are
+listed.
 
 **Logs found** lists every log with **View** (with **Copy all** and **Open
 folder**). It includes RED4ext's dated logs, ArchiveXL's and TweakXL's dated
@@ -1258,8 +1298,10 @@ Used by: **Check icon** in [RadioEXT](#radioext).
 
 ## Get mods
 
-Browse and download mods. The switch at the top right picks the source:
-**Nexus Mods** or **GitHub**.
+Browse, download and install mods. The tiles under **Mod source** pick the
+source: **Nexus Mods**, **GitHub** or **Local archive**. The open one has an
+amber frame and is marked *Selected*. The same logos appear next to each mod's
+source in **Installed mods** and **Downloads**.
 
 ### Nexus Mods
 
@@ -1272,16 +1314,18 @@ Browse and download mods. The switch at the top right picks the source:
   (**Get from Nexus**, then **Slow download**). While downloads started in
   your normal browser don't reach the app, it also has **Send Nexus
   downloads to CPMX2077**. **Hide** removes the line.
-- **Browse**: search by name, filter by category, sort by best match,
-  trending, endorsements, downloads or date. Quick lists: **Trending** (most
-  downloaded of the mods added in the last two weeks), **Latest added**,
-  **Latest updated**, **Most endorsed**, **Most downloaded**. Pick 10–80
+- **Browse**: search by name and filter by category. Sort buttons:
+  **Trending** (most downloaded of the mods added in the last two weeks),
+  **Latest added**, **Latest updated**, **Most endorsed**, **Most
+  downloaded**. With the search box empty, a button lists all mods in that
+  order; with text in it, it sorts the matches. A new search starts with the
+  best match first; **Search** or Enter returns to that order. Pick 10–80
   mods per page and jump to any page.
 - **Mods by an author**: click the author's name after "by" on a mod card or
   a mod page to list every Cyberpunk 2077 mod that member uploaded. The top
   of the list shows their name, how many mods they have, their unique
   downloads, when they joined and Nexus' *recognised author* mark, with a
-  **Sort** menu and **Back to all mods**. Searching or clicking a quick list
+  **Sort** menu and **Back to all mods**. Searching or clicking a sort button
   also leaves the author's list.
 - **Download from the card**: the **⬇** button on a mod's picture lists up
   to two of its main files, newest first (the primary file first when the
@@ -1420,6 +1464,14 @@ window's *Download queue* menu.
 - When the queue finishes, a clean run clears itself after 10 seconds.
   When something failed, the list stays open with the full error for each
   mod until you click **Clear**.
+
+### Local archive
+
+For a mod you already have as a file. **Install from archive…** picks a `.zip`,
+`.7z` or `.rar` on this computer and installs it into the selected game, the
+same as the button of that name in **Installed mods**, with the same checks and
+FOMOD wizard. **Allow overwriting other mods** is the same setting in both
+places. The mod is listed with the source *Local*.
 
 ## Downloads
 
@@ -1660,7 +1712,7 @@ logs are only readable from a fixed list of known locations.
 | Saved Nexus pages | `~/.cache/cp2077-modmanager/nexus/` |
 | Mod thumbnails | `~/.cache/cp2077-modmanager/thumbnails/` |
 | Refreshed Ultra+ recommendations | In the library database (settings) |
-| Release dates for the patch-note check | In the library database (`release_dates`) |
+| Release dates for the patch-note cross-reference | In the library database (`release_dates`) |
 | Nexus API key | System keyring (Secret Service) only |
 
 On Windows the library folders are under `%APPDATA%\cp2077-modmanager\`,
@@ -1670,7 +1722,8 @@ API key is in Windows Credential Manager.
 ### Windows differences (preview)
 
 - The Game panel has no Linux setup items; the game runs natively.
-- Crash reports are read from `%LOCALAPPDATA%\REDEngine\ReportQueue`.
+- Crash reports are read from `%LOCALAPPDATA%\REDEngine\ReportQueue` (only the
+  `Cyberpunk2077…` folders).
 - **Handle nxm:// links** in Settings writes a per-user registry entry.
   Installing CPMX2077 doesn't take the links over from Vortex or Mod
   Organizer on its own.
@@ -1732,9 +1785,11 @@ uninstalling it later restores the other mod's copy.
 clicked the download in CPMX2077's own Nexus window, or that CPMX2077 handles
 `nxm://` links (Settings) if you used your browser.
 
-**The game crashes.** In Installed mods › Overview, open the Netrunner panel's *Crashes & logs* tab and start with the
-step marked **Start here** under *Last start, step by step*, then *Known
-problems*. Mods named in errors from the last session are listed; turn them
+**The game crashes.** In Installed mods › Overview, open the Netrunner panel's *Crashes & logs* tab. The newest
+[crash report](#crash-reports) says what the game reported and in which module
+it stopped. Then take the step marked **Start here** under *Last start, step
+by step*, and *Known problems*. Mods named in errors and crash reports from
+the last session are listed; turn them
 off with the **Enabled** switch to test, start the game again, then **Check
 again**. The compatibility list may also name a clash.
 
