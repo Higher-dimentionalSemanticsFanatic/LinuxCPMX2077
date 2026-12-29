@@ -161,6 +161,8 @@ their mods.
 Add-on files from the same mod page (for example LUT packs for LUT Switcher 3)
 show in **Downloads** and **Installed mods** under their own file title, not as
 versions of the main mod.
+Versions of one mod share a folder in **Downloads**, also when one came from
+Nexus and another from the **GitHub** list.
 
 If the mod ships a FOMOD installer, a wizard opens and asks which options you
 want, the same way it would on Windows.

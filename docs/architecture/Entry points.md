@@ -31,7 +31,7 @@ flowchart LR
 | Entry | Command | Source recorded | Replaces | Notes |
 |---|---|---|---|---|
 | **Install from archive…** | `install_archive` | `manual` | auto ([[Versions and replacing]]) | Name from FOMOD `moduleName`, else file name |
-| Downloads **Install** / **Switch to this** | `install_download` | from the download row (`nexus`, `github`, …) | `replaces` = the other version of the same item (UI `sameMod`: same Downloads group) | Name from `download_meta`: the item name `downloads::item_name` gives (file title for a separate file of a Nexus page) |
+| Downloads **Install** / **Switch to this** | `install_download` | from the download row (`nexus`, `github`, …) | `replaces` = the other version of the same item (UI `sameMod`: same Downloads group) | Name from `download_meta`: the item name `downloads::item_name` gives (file title for a separate file of a Nexus page; `merge_same_mod` joins versions whose titles differ only by version number, and featured GitHub mods with their Nexus page, `sources::github::NEXUS_PAGES`) |
 | **Download & install** (Nexus, Premium) | `nexus_download` (`run_download`) | `nexus` + mod/file id; download row gets `file_line` / `file_title` from `downloads::file_line` (page files and update chain via `files_with_updates`) | `replaces` from the update check | Already-downloaded files skip the download. Name = file title when the file isn't the page's only main file line, else the mod name |
 | **Get from Nexus** (free account) | Nexus window → `nxm://` → queue → `nexus_download` → `install_download` | `nexus` | as queued | One click per mod; no automated clicking (product rule) |
 | GitHub **Download & install** | `source_download` | `github` + repo | same repo | SHA-256 checked against GitHub's digest |

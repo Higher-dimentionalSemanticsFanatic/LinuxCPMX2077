@@ -3439,13 +3439,13 @@ function renderDownloads() {
       el("td", {}, newest.version || "—", " ", newest.channel === "stable" ? null : channelBadge(newest.channel),
         channels.length > 1 ? el("div", { class: "muted small" }, channels.join(", ")) : null),
       el("td", {}, [...new Set(entries.map((e) => e.game_version).filter(Boolean))].join(", ") || "—"),
-      el("td", {}, sourceBadge({ ...newest, source: newest.source || "nexus" })),
+      el("td", {}, ...sourcesOf(entries).flatMap((m) => [sourceBadge(m), " "])),
       el("td", {}, fmtSize(entries.reduce((n, e) => n + e.size, 0))),
       dateCell(entries.map((e) => e.downloaded_at).sort().pop()),
       dateCell(installedEntry && installedFor(installedEntry).installed_at),
       el("td", {}),
       el("td", {})));
-    if (open) rows.push(...entries.map((e) => downloadRow(e, 1)));
+    if (open) rows.push(...entries.map((e) => downloadRow(e, 1, sourcesOf(g.entries).length > 1)));
   }
   $("#downloads-empty").textContent = downloadGroups.length ? "Nothing matches this filter." : "Nothing downloaded yet.";
   $("#downloads-empty").classList.toggle("hidden", shownAny || transferRows.size > 0);
@@ -3470,7 +3470,11 @@ function installedFor(d) {
   return downloadsInstalled.find((x) => x.archive_sha256 && x.archive_sha256 === d.sha256);
 }
 
-function downloadRow(d, depth) {
+// One entry per source an item's files came from, for its badges.
+const sourcesOf = (entries) => [...new Map(entries.map((e) => ({ ...e, source: e.source || "nexus" })).map((e) => [sourceLabel(e), e])).values()];
+
+// `mixed`: the folder holds files from several sources, so each row names its own.
+function downloadRow(d, depth, mixed = false) {
   const m = installedFor(d);
   const up = m && updatesByMod.get(m.id);
   const checked = d.checked || (d.verified ? "MD5 matches Nexus" : "unverified");
@@ -3486,7 +3490,7 @@ function downloadRow(d, depth) {
     el("td", {}, d.version || "—", " ", channelBadge(d.channel),
       up ? el("div", { class: "badge ok" }, `${up.latest} available`) : null),
     el("td", {}, d.game_version || "—"),
-    el("td", {}, depth ? null : sourceBadge({ ...d, source: d.source || "nexus" })),
+    el("td", {}, depth && !mixed ? null : sourceBadge({ ...d, source: d.source || "nexus" })),
     el("td", {}, fmtSize(d.size)),
     dateCell(d.downloaded_at),
     dateCell(m?.installed_at),
@@ -3524,21 +3528,19 @@ function downloadRow(d, depth) {
       }, "Delete")));
 }
 
-// The installed mod a download is another version of. Separate files of one
-// Nexus page (add-on packs, optional files) are separate items in Downloads;
-// only files of the same item count.
+// Whether an installed mod is another version of a download: the two are in
+// one Downloads item. Separate files of one Nexus page (add-on packs, optional
+// files) are separate items; a featured GitHub mod shares its Nexus page's.
 function sameMod(m, d) {
   if (m.archive_sha256 === d.sha256) return false;
-  if (d.nexus_mod_id) {
-    if (m.nexus_mod_id !== d.nexus_mod_id) return false;
-    const groupOf = (pred) => downloadGroups.find((g) => g.entries.some(pred));
-    const mine = groupOf((e) => e.id === d.id);
-    const theirs = groupOf((e) => e.sha256 === m.archive_sha256 || (m.nexus_file_id && e.nexus_file_id === m.nexus_file_id));
-    if (mine && theirs) return mine === theirs;
-    return !mine || m.name === mine.name;
-  }
-  if (d.source_ref) return m.source === d.source && m.source_ref === d.source_ref;
-  return false;
+  const groupOf = (pred) => downloadGroups.find((g) => g.entries.some(pred));
+  const mine = groupOf((e) => e.id === d.id);
+  const theirs = groupOf((e) => e.sha256 === m.archive_sha256 || (m.nexus_file_id && e.nexus_file_id === m.nexus_file_id));
+  if (mine && theirs) return mine === theirs;
+  // The installed version's download was deleted: compare where it came from.
+  const from = (e) => m.nexus_mod_id ? e.nexus_mod_id === m.nexus_mod_id
+    : !!m.source_ref && e.source === m.source && e.source_ref?.toLowerCase() === m.source_ref.toLowerCase();
+  return !!mine?.entries.some(from) && (!m.nexus_mod_id || m.name === mine.name);
 }
 
 const dlSel = rowSelection($("#downloads-body"), $("#downloads-select-all"), () => {
