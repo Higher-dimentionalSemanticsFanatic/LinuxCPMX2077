@@ -132,9 +132,8 @@ async function browsePresetMods() {
   await selectSource("nexus", false);
   showTab("nexus");
   $("#nexus-search").value = "reshade preset";
-  $("#nexus-sort").value = "endorsements";
   $("#nexus-category").value = "";
-  await runBrowse(searchFromInputs());
+  await runBrowse({ ...searchFromInputs(), sort: "endorsements" });
 }
 
 function reshadePresets(presets, packs) {

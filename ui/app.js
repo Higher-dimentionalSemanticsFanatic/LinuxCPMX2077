@@ -1646,7 +1646,7 @@ async function runBrowse(next, refresh = false) {
   browse = next;
   const req = ++browseReq;
   document.querySelectorAll("#nexus-browse .chips button").forEach((b) =>
-    b.classList.toggle("active", !next.text && !next.uploaderId && b.dataset.sort === next.sort));
+    b.classList.toggle("active", !next.uploaderId && b.dataset.sort === next.sort));
   if (!next.uploaderId) $("#author-head").classList.add("hidden");
   $("#nexus-result").classList.add("hidden");
   $("#nexus-list").classList.remove("hidden");
@@ -1850,20 +1850,24 @@ function selectedCategory() {
   return Number($("#nexus-category").value) || null;
 }
 
-function searchFromInputs(offset = 0) {
-  if (!$("#nexus-search").value.trim() && $("#nexus-sort").value === "relevance") $("#nexus-sort").value = "endorsements";
-  return { text: $("#nexus-search").value.trim(), sort: $("#nexus-sort").value, offset, category: selectedCategory() };
+// The list for what is in the search box. Newly typed text, and Search or Enter
+// (`rank`), order by best match; otherwise the order on screen stays. Without
+// text, best match is most endorsed.
+function searchFromInputs(rank = false) {
+  const text = $("#nexus-search").value.trim();
+  let sort = text && (rank || text !== browse?.text) ? "relevance" : browse?.sort ?? "relevance";
+  if (!text && sort === "relevance") sort = "endorsements";
+  return { text, sort, offset: 0, category: selectedCategory() };
 }
 
-$("#nexus-search-go").addEventListener("click", (e) => busy(e.target, () => runBrowse(searchFromInputs())));
+$("#nexus-search-go").addEventListener("click", (e) => busy(e.target, () => runBrowse(searchFromInputs(true))));
 $("#nexus-search").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") busy(null, () => runBrowse(searchFromInputs()));
+  if (e.key === "Enter") busy(null, () => runBrowse(searchFromInputs(true)));
 });
-document.querySelectorAll("#nexus-browse .chips button").forEach((b) => b.addEventListener("click", () => busy(b, () => {
-  $("#nexus-search").value = "";
-  $("#nexus-sort").value = b.dataset.sort;
-  return runBrowse({ text: "", sort: b.dataset.sort, offset: 0, category: selectedCategory() });
-})));
+// Sort buttons: they order the results for the text in the search box, or all
+// mods when it is empty.
+document.querySelectorAll("#nexus-browse .chips button").forEach((b) => b.addEventListener("click", () => busy(b, () =>
+  runBrowse({ text: $("#nexus-search").value.trim(), sort: b.dataset.sort, offset: 0, category: selectedCategory() }))));
 $("#nexus-category").addEventListener("change", () => busy(null, () => runBrowse(searchFromInputs())));
 $("#nexus-first").addEventListener("click", (e) => busy(e.target, () => goToPage(1)));
 $("#nexus-prev").addEventListener("click", (e) => busy(e.target, () => goToPage(browse.offset / perPage)));

@@ -267,9 +267,9 @@ Screenshots show sample data, with file locations blurred.
   log in on nexusmods.com in your browser and the app receives an API key; your
   password never goes through the app. Pasting a personal API key works too.
   Keys live only in the system keyring (Secret Service), never in a file.
-- **Browse Nexus Mods in the app**: search by name, sort by best match,
-  endorsements, downloads or date (paged), and open Nexus' Trending, Latest
-  added and Latest updated lists. A mod's page shows its description as plain
+- **Browse Nexus Mods in the app**: search by name, and sort the matches or
+  all mods with the Trending, Latest added, Latest updated, Most endorsed and
+  Most downloaded buttons (paged). A mod's page shows its description as plain
   text, stats and files grouped as on the website (old versions folded away),
   with mods you already have marked “installed”. Click an author's name to list
   all their mods. Adult-flagged mods are hidden unless you turn them on in
