@@ -401,6 +401,46 @@ pub const FEATURED: &[Featured] = &[
     },
 ];
 
+/// Nexus pages of featured repositories: the same mod by the same author, so
+/// the Downloads tab lists the files from both sources as one item. Checked
+/// against each page's author and GitHub link (2026-12-29). Pages with no
+/// repository here, and repositories with no page, stay apart.
+pub const NEXUS_PAGES: &[(&str, i64)] = &[
+    ("maximegmd/CyberEngineTweaks", 107),
+    ("wopss/RED4ext", 2380),
+    ("jac3km4/redscript", 1511),
+    ("psiberx/cp2077-archive-xl", 4198),
+    ("psiberx/cp2077-tweak-xl", 4197),
+    ("psiberx/cp2077-codeware", 7780),
+    ("cyb3rpsych0s1s/audioware", 12001),
+    ("jackhumbert/cyberpunk2077-input-loader", 4575),
+    ("jackhumbert/mod_settings", 4885),
+    ("rayshader/cp2077-red-data", 14139),
+    ("rayshader/cp2077-red-filesystem", 13378),
+    ("rayshader/cp2077-red-httpclient", 14192),
+    ("ElysiumRL/CustomHackingSystem", 5091),
+    ("psiberx/cp2077-equipment-ex", 6945),
+    ("psiberx/cp2077-photomode-ex", 18839),
+    ("justarandomguyintheinternet/CP77_radioExt", 4591),
+    ("jackhumbert/let_there_be_flight", 5208),
+    ("jackhumbert/in_world_navigation", 4583),
+    ("jackhumbert/custom_game_controller", 4886),
+    ("alphanin9/CyberpunkNewGamePlus", 15043),
+    ("cp2077/ImmersiveFirstPerson", 2675),
+    ("ElysiumRL/VehicleSecurityRework", 5092),
+    ("neideltern/agis-all-game-items-store", 10909),
+    ("rodikh/BetterLootMarkers-Cyberpunk-mod", 3486),
+    ("Marco4413/CP77-BetterSleeves", 10319),
+    ("Marco4413/CP77-RenderPlaneFix", 14783),
+    ("Marco4413/CP77-DiscordRPC2", 10831),
+    ("justarandomguyintheinternet/CP77_entSpawner", 20660),
+];
+
+/// The Nexus page of the mod a GitHub repository holds, if listed.
+pub fn nexus_page(repo: &str) -> Option<i64> {
+    NEXUS_PAGES.iter().find(|(r, _)| r.eq_ignore_ascii_case(repo)).map(|(_, id)| *id)
+}
+
 fn featured_by_key(key: &str) -> Option<&'static Featured> {
     FEATURED.iter().find(|f| f.key.eq_ignore_ascii_case(key))
 }
@@ -1316,6 +1356,19 @@ mod tests {
             ["archivexl", "input_loader", "let_there_be_flight"]
         );
         assert_eq!(keys(&["removal_editor"], &["cet", "red4ext", "redscript", "archivexl", "redhottools"]), ["removal_editor"]);
+    }
+
+    #[test]
+    fn nexus_pages_match_featured_entries_and_frameworks() {
+        for (i, (repo, id)) in NEXUS_PAGES.iter().enumerate() {
+            assert!(featured_by_repo(repo).is_some(), "{repo} is not featured");
+            assert!(!NEXUS_PAGES[..i].iter().any(|(r, n)| r == repo || n == id), "{repo} is listed twice");
+        }
+        for (_, _, id, repo) in crate::dependencies::FRAMEWORKS {
+            if let (Some(id), Some(repo)) = (id, repo) {
+                assert_eq!(nexus_page(repo), Some(*id), "{repo}");
+            }
+        }
     }
 
     #[test]

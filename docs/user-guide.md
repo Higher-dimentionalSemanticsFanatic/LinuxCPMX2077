@@ -1427,11 +1427,18 @@ Every archive you downloaded, grouped by mod with each version under it.
 
 - **Separate files of one Nexus page** (add-on packs, optional files, such as
   the LUT packs of LUT Switcher 3) are separate items, named by their file
-  title on Nexus with *from <mod name>* after it. Only files the author linked
-  as updates of each other on Nexus (the page's file update chain) are listed
-  as versions of one item; the main file keeps the mod's name. Installed
-  mods get the same name. Archives downloaded before this was recorded are
-  told apart by the file title in the archive name.
+  title on Nexus with *from <mod name>* after it. The main file keeps the
+  mod's name, and installed mods get the same name. Files of one page are
+  listed as versions of one item when the author linked them as updates on
+  Nexus (the page's file update chain), or when their titles match once the
+  version numbers are removed (*Audioware - v1.0.3* and *Audioware*).
+  Archives downloaded before the chain was recorded are told apart by the
+  file title in the archive name.
+- **One mod from Nexus and GitHub**: for the mods in the **GitHub** list under
+  **Get mods** that also have a Nexus page (Cyber Engine Tweaks, Audioware
+  and others), the downloads from both are one item. Its folder row shows both
+  sources, and **Switch to this** replaces the installed version whichever
+  source it came from.
 
 - Columns: version, the game version it was downloaded on, source, size,
   **Downloaded** (date and time the archive was downloaded), **Installed**

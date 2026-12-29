@@ -5,10 +5,13 @@
 //! mod sits together: `<location>/<Mod name>/<file>`. The Downloads tab shows
 //! the same thing as a tree, one mod with its versions under it, each marked
 //! stable, beta or nightly. Separate files of one Nexus page (add-on packs,
-//! optional files) are separate items, named by their file title; only
-//! files in one update chain are versions of each other (see [`file_line`]).
+//! optional files) are separate items, named by their file title. Files are
+//! versions of each other when one update chain links them (see
+//! [`file_line`]), or their titles match once the version numbers are taken
+//! out (authors don't always link an upload to the one before it). A featured
+//! GitHub mod's files join the item of its Nexus page.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::db::{Db, DownloadRow};
 use crate::nexus::FileInfo;
 use crate::nexus_browse::FileUpdate;
+use crate::sources::github;
 use crate::{Error, Result, paths};
 
 /// `settings` key holding the chosen download location.
@@ -416,6 +420,71 @@ pub fn title_from_archive(file_name: &str, mod_id: i64) -> Option<String> {
     (!title.is_empty()).then(|| title.to_string())
 }
 
+/// `title` without the file's own version number: "Audioware - v1.0.3" of
+/// version 1.0.3 is "Audioware". A bare number is only taken as the version
+/// when written "v2", so "Arasaka 2" keeps its name.
+fn without_version(title: &str, version: Option<&str>) -> String {
+    let title = title.trim();
+    let mut out = title.to_string();
+    for ext in [".zip", ".7z", ".rar"] {
+        if out.to_ascii_lowercase().ends_with(ext) {
+            out.truncate(out.len() - ext.len());
+        }
+    }
+    let version = version.unwrap_or_default().trim().to_ascii_lowercase();
+    let number = version.strip_prefix('v').unwrap_or(&version);
+    if number.is_empty() {
+        return out;
+    }
+    let mut needles = vec![format!("v{number}")];
+    if number.contains('.') {
+        needles.push(number.to_string());
+    }
+    for needle in needles {
+        // ASCII lowercasing keeps byte positions.
+        let mut from = 0;
+        while let Some(at) = out.to_ascii_lowercase()[from..].find(&needle).map(|i| i + from) {
+            let end = at + needle.len();
+            let before = out[..at].chars().next_back();
+            let mut after = out[end..].chars();
+            let (next, then) = (after.next(), after.next());
+            let whole = !before.is_some_and(|c| c.is_alphanumeric() || c == '.')
+                && !next.is_some_and(char::is_alphanumeric)
+                && !(next == Some('.') && then.is_some_and(|c| c.is_ascii_digit()));
+            if whole {
+                out.replace_range(at..end, "");
+                from = at;
+            } else {
+                from = end;
+            }
+        }
+    }
+    let out = out.replace("()", "").replace("[]", "");
+    let mut words: Vec<&str> = out.split_whitespace().collect();
+    words.dedup_by(|a, b| *a == "-" && *b == "-");
+    let out = words.join(" ");
+    let out = out.trim_matches(|c: char| c.is_whitespace() || "-_|:,.\u{2013}\u{2014}".contains(c));
+    if out.is_empty() { title.to_string() } else { out.to_string() }
+}
+
+/// Letters and digits only, lowercased: "LUTSwitcher" is "LUT Switcher".
+fn title_key(title: &str) -> String {
+    title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// What the files of a Nexus item are called on Nexus (stored title and
+/// archive name), without version numbers.
+fn title_keys(g: &DownloadGroup) -> HashSet<String> {
+    g.entries
+        .iter()
+        .flat_map(|e| {
+            let archive = e.row.nexus_mod_id.and_then(|m| title_from_archive(&e.row.file_name, m));
+            [e.row.file_title.clone(), archive].into_iter().flatten().map(|t| title_key(&without_version(&t, e.row.version.as_deref())))
+        })
+        .filter(|k| !k.is_empty())
+        .collect()
+}
+
 /// One version of a mod in the Downloads tab.
 #[derive(Debug, Clone, Serialize)]
 pub struct DownloadEntry {
@@ -446,6 +515,8 @@ pub struct DownloadGroup {
 fn group_key(d: &DownloadRow) -> String {
     match (d.nexus_mod_id, d.source_ref.as_deref()) {
         (Some(id), _) => format!("nexus:{id}"),
+        // GitHub names are case-insensitive: a pasted link may differ.
+        (None, Some(r)) if d.source == "github" => format!("github:{}", r.to_ascii_lowercase()),
         (None, Some(r)) => format!("{}:{r}", if d.source.is_empty() { "nexus" } else { d.source.as_str() }),
         _ => format!("file:{}", d.id),
     }
@@ -456,15 +527,7 @@ fn group_key(d: &DownloadRow) -> String {
 /// rows from before lines were stored join others by the file title in the
 /// archive name. Returns the clusters in first-seen order, as indices.
 fn split_lines(rows: &[DownloadRow]) -> Vec<Vec<usize>> {
-    let mut parent: Vec<usize> = (0..rows.len()).collect();
-    fn find(p: &mut [usize], i: usize) -> usize {
-        let mut i = i;
-        while p[i] != i {
-            p[i] = p[p[i]];
-            i = p[i];
-        }
-        i
-    }
+    let mut sets = Sets::new(rows.len());
     let stem = |d: &DownloadRow| {
         d.nexus_mod_id
             .and_then(|m| title_from_archive(&d.file_name, m))
@@ -486,21 +549,47 @@ fn split_lines(rows: &[DownloadRow]) -> Vec<Vec<usize>> {
             let unreadable = a.file_line.is_none() && b.file_line.is_none() && sa.is_none() && sb.is_none();
             let same_title = unreadable || (old_row && sa.is_some() && sa == sb);
             if same_line || same_title {
-                let (ra, rb) = (find(&mut parent, i), find(&mut parent, j));
-                parent[ra.max(rb)] = ra.min(rb);
+                sets.join(i, j);
             }
         }
     }
-    let mut order: Vec<usize> = Vec::new();
-    let mut out: HashMap<usize, Vec<usize>> = HashMap::new();
-    for i in 0..rows.len() {
-        let r = find(&mut parent, i);
-        if !out.contains_key(&r) {
-            order.push(r);
-        }
-        out.entry(r).or_default().push(i);
+    sets.clusters()
+}
+
+/// Indices joined into clusters.
+struct Sets(Vec<usize>);
+
+impl Sets {
+    fn new(len: usize) -> Self {
+        Sets((0..len).collect())
     }
-    order.into_iter().filter_map(|r| out.remove(&r)).collect()
+
+    fn find(&mut self, mut i: usize) -> usize {
+        while self.0[i] != i {
+            self.0[i] = self.0[self.0[i]];
+            i = self.0[i];
+        }
+        i
+    }
+
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.find(a), self.find(b));
+        self.0[a.max(b)] = a.min(b);
+    }
+
+    /// The clusters in first-seen order.
+    fn clusters(mut self) -> Vec<Vec<usize>> {
+        let mut order: Vec<usize> = Vec::new();
+        let mut out: HashMap<usize, Vec<usize>> = HashMap::new();
+        for i in 0..self.0.len() {
+            let r = self.find(i);
+            if !out.contains_key(&r) {
+                order.push(r);
+            }
+            out.entry(r).or_default().push(i);
+        }
+        order.into_iter().filter_map(|r| out.remove(&r)).collect()
+    }
 }
 
 /// Group downloads by mod, and a Nexus page's files by file line. `rows`
@@ -561,7 +650,76 @@ pub fn group(rows: Vec<DownloadRow>) -> Vec<DownloadGroup> {
             out.push(g);
         }
     }
-    out
+    merge_same_mod(out)
+}
+
+/// Join items that are one mod: lines of a Nexus page whose files carry the
+/// same title apart from the version, and a featured GitHub mod with the item
+/// of its Nexus page.
+fn merge_same_mod(groups: Vec<DownloadGroup>) -> Vec<DownloadGroup> {
+    let page = |g: &DownloadGroup| g.entries[0].row.nexus_mod_id;
+    let keys: Vec<HashSet<String>> = groups.iter().map(title_keys).collect();
+    let mut sets = Sets::new(groups.len());
+    for i in 0..groups.len() {
+        for j in 0..i {
+            if page(&groups[i]).is_some() && page(&groups[i]) == page(&groups[j]) && !keys[i].is_disjoint(&keys[j]) {
+                sets.join(i, j);
+            }
+        }
+    }
+    for (i, g) in groups.iter().enumerate() {
+        let row = &g.entries[0].row;
+        if page(g).is_some() || row.source != "github" {
+            continue;
+        }
+        let Some(id) = row.source_ref.as_deref().and_then(github::nexus_page) else { continue };
+        let of_page = || (0..groups.len()).filter(|&j| page(&groups[j]) == Some(id));
+        let name = title_key(&g.name);
+        // The file of that name, else the page's main file (no file title).
+        if let Some(j) = of_page().find(|&j| keys[j].contains(&name)).or_else(|| of_page().find(|&j| groups[j].mod_name.is_none())) {
+            sets.join(i, j);
+        }
+    }
+    let mut groups: Vec<Option<DownloadGroup>> = groups.into_iter().map(Some).collect();
+    sets.clusters()
+        .into_iter()
+        .filter_map(|cluster| {
+            let members: Vec<DownloadGroup> = cluster.into_iter().filter_map(|i| groups[i].take()).collect();
+            join_groups(members)
+        })
+        .collect()
+}
+
+/// One item out of `members` (newest first). It takes the Nexus page's name
+/// when one of them is the page's main file, else the file title.
+fn join_groups(mut members: Vec<DownloadGroup>) -> Option<DownloadGroup> {
+    if members.len() < 2 {
+        return members.pop();
+    }
+    let nexus = |g: &&DownloadGroup| g.entries[0].row.nexus_mod_id.is_some();
+    let first = members.iter().find(nexus)?;
+    let page_name = first.mod_name.clone().or_else(|| first.entries[0].row.mod_name.clone()).filter(|n| !n.trim().is_empty());
+    let titled: Vec<(&DownloadGroup, String)> = members
+        .iter()
+        .filter(nexus)
+        .filter(|g| g.mod_name.is_some())
+        .map(|g| (g, without_version(&g.name, g.entries[0].row.version.as_deref())))
+        .collect();
+    let main = page_name.as_deref().is_some_and(|p| titled.iter().any(|(_, t)| title_key(t) == title_key(p)));
+    let (key, name, mod_name, folder) = match titled.first() {
+        Some((g, title)) if !main => (g.key.clone(), title.clone(), page_name, g.folder.clone()),
+        _ => {
+            let g = members.iter().filter(nexus).find(|g| g.mod_name.is_none()).unwrap_or(first);
+            (g.key.clone(), page_name.unwrap_or_else(|| g.name.clone()), None, g.folder.clone())
+        }
+    };
+    let mut entries: Vec<DownloadEntry> = members.into_iter().flat_map(|g| g.entries).collect();
+    entries.sort_by_key(|e| std::cmp::Reverse(e.row.id));
+    for e in &mut entries {
+        e.title = name.clone();
+    }
+    let total_size = entries.iter().map(|e| e.row.size).sum();
+    Some(DownloadGroup { key, name, mod_name, folder, entries, total_size })
 }
 
 /// The name download `id` goes by in the Downloads tab.
@@ -772,6 +930,110 @@ mod tests {
         assert!(g.iter().all(|g| g.folder == "LUT Switcher 3"), "files stay in the mod's folder");
         let keys: std::collections::HashSet<&str> = g.iter().map(|g| g.key.as_str()).collect();
         assert_eq!(keys.len(), 4);
+    }
+
+    fn nexus_file(id: i64, mod_id: i64, mod_name: &str, version: &str, line: i64, title: Option<&str>, archive: &str) -> DownloadRow {
+        DownloadRow {
+            nexus_file_id: Some(id * 100),
+            file_line: Some(line),
+            file_title: title.map(str::to_string),
+            ..row(id, Some(mod_id), mod_name, version, &format!("/d/{mod_name}/{archive}"))
+        }
+    }
+
+    fn github_file(id: i64, repo: &str, name: &str, version: &str) -> DownloadRow {
+        DownloadRow {
+            source: "github".into(),
+            source_ref: Some(repo.into()),
+            ..row(id, None, name, version, &format!("/d/{name}/{name}-{id}.zip"))
+        }
+    }
+
+    fn ids(g: &DownloadGroup) -> Vec<i64> {
+        g.entries.iter().map(|e| e.row.id).collect()
+    }
+
+    #[test]
+    fn versions_without_a_linked_upload_are_one_item() {
+        // Audioware (Nexus 12001): nothing links 1.0.3 to 1.3.2, and one
+        // 1.0.2 upload has no link at all.
+        let rows = vec![
+            nexus_file(4, 12001, "Audioware", "1.12.0", 100046, None, "Audioware 12001 1.12.0 x.zip"),
+            nexus_file(3, 12001, "Audioware", "v1.0.3", 63150, Some("Audioware - v1.0.3"), "Audioware - v1.0.3-12001-v1-0-3-1.zip"),
+            nexus_file(2, 12001, "Audioware", "v1.0.2", 86247, Some("Audioware - v1.0.2"), "Audioware - v1.0.2-12001-v1-0-2-1.zip"),
+            // Saved before file lines were stored.
+            DownloadRow {
+                nexus_file_id: Some(5),
+                ..row(1, Some(12001), "Audioware", "v1.0.1", "/d/Audioware/Audioware - v1.0.1-12001-v1-0-1-1.zip")
+            },
+        ];
+        let g = group(rows.clone());
+        assert_eq!(g.len(), 1);
+        assert_eq!((g[0].name.as_str(), g[0].mod_name.as_deref(), g[0].key.as_str()), ("Audioware", None, "nexus:12001:100046"));
+        assert_eq!(ids(&g[0]), [4, 3, 2, 1]);
+        assert!(g[0].entries.iter().all(|e| e.title == "Audioware"));
+        assert_eq!(item_name(rows, 3).as_deref(), Some("Audioware"), "installs get the same name");
+    }
+
+    #[test]
+    fn unlinked_versions_of_an_add_on_go_by_its_title() {
+        let rows = vec![
+            nexus_file(3, 16310, "LUT Switcher 3", "3.4.0", 1, None, "LUTSwitcher 16310 3.4.0 x.zip"),
+            nexus_file(2, 16310, "LUT Switcher 3", "2.0", 2, Some("Nova LUT v2.0"), "Nova LUT v2.0 16310 2.0 x.zip"),
+            nexus_file(1, 16310, "LUT Switcher 3", "1.0", 3, Some("Nova LUT (1.0)"), "Nova LUT (1.0) 16310 1.0 x.zip"),
+        ];
+        let g = group(rows);
+        let names: Vec<&str> = g.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["LUT Switcher 3", "Nova LUT"]);
+        assert_eq!(g[1].mod_name.as_deref(), Some("LUT Switcher 3"));
+        assert_eq!(ids(&g[1]), [2, 1]);
+    }
+
+    #[test]
+    fn a_github_mod_joins_its_nexus_page() {
+        let rows = vec![
+            github_file(5, "cyb3rpsych0s1s/audioware", "Audioware", "v1.12.0"),
+            nexus_file(4, 12001, "Audioware", "1.11.0", 100046, None, "Audioware 12001 1.11.0 x.zip"),
+            // Another casing of the same repository, from a pasted link.
+            github_file(3, "Cyb3rpsych0s1s/Audioware", "Audioware", "v1.10.0"),
+            // CET's files are titled by version, not by the page's name.
+            github_file(2, "maximegmd/CyberEngineTweaks", "Cyber Engine Tweaks", "v1.39.0"),
+            nexus_file(1, 107, "Cyber Engine Tweaks", "1.40.0", 7, None, "CET 1.40.0 107 1.40.0 x.zip"),
+        ];
+        let g = group(rows);
+        assert_eq!(g.len(), 2);
+        assert_eq!((g[0].name.as_str(), g[0].key.as_str()), ("Audioware", "nexus:12001"));
+        assert_eq!(ids(&g[0]), [5, 4, 3]);
+        assert_eq!(g[1].name, "Cyber Engine Tweaks");
+        assert_eq!(ids(&g[1]), [2, 1]);
+    }
+
+    #[test]
+    fn github_stays_apart_without_the_same_file_on_nexus() {
+        let rows = vec![
+            // World Builder's page also has the Removal Editor as its own file.
+            github_file(4, "justarandomguyintheinternet/CP77_entSpawner", "World Builder", "2.1.2"),
+            nexus_file(3, 20660, "World Builder (and Removal Editor)", "re.1.4.0", 3, Some("Removal Editor"), "Removal Editor 20660 re.1.4.0 x.zip"),
+            // Same name, but no page listed for this repository.
+            github_file(2, "someone/audioware", "Audioware", "0.1"),
+            nexus_file(1, 12001, "Audioware", "1.12.0", 100046, None, "Audioware 12001 1.12.0 x.zip"),
+        ];
+        assert_eq!(group(rows).len(), 4);
+    }
+
+    #[test]
+    fn version_numbers_come_out_of_titles() {
+        let w = |t: &str, v: &str| without_version(t, Some(v));
+        assert_eq!(w("Audioware - v1.0.3", "v1.0.3"), "Audioware");
+        assert_eq!(w("CET 1.40.0", "1.40.0"), "CET");
+        assert_eq!(w("Mod v2 - Core", "2"), "Mod - Core");
+        assert_eq!(w("Mod - 1.5 - Core.zip", "v1.5"), "Mod - Core");
+        assert_eq!(w("Arasaka 2", "2"), "Arasaka 2", "a bare number stays");
+        assert_eq!(w("Textures 1.5x", "1.5"), "Textures 1.5x", "not the version");
+        assert_eq!(w("Mod 11.0", "1.0"), "Mod 11.0");
+        assert_eq!(w("Mod 1.0.1", "1.0"), "Mod 1.0.1");
+        assert_eq!(w("1.2.0", "1.2.0"), "1.2.0", "never empty");
+        assert_eq!(without_version("Żółć v1.0", Some("1.0")), "Żółć");
     }
 
     #[test]

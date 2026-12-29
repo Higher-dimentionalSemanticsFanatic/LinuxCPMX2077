@@ -77,3 +77,4 @@ row) explains it.
   replaced didn't back it up, and uninstalling both restored the old
   version's file.
 - Separate files of one Nexus page (add-on packs, optional files) were grouped as versions of one mod in Downloads, named by the mod, and offered **Switch to this** over each other. Now `downloads::file_line` (update chain from `files_with_updates`) splits them, they are named by file title, and `game_versions::compare` pairs them by name.
+- 2026-12-29: versions of one mod stayed apart in Downloads: a Nexus page with breaks in its update chain (Audioware 12001: none from 1.0.3 to 1.3.2), and the same mod from Nexus and from GitHub. `downloads::group` now joins them in `merge_same_mod` (titles without version numbers; `sources::github::NEXUS_PAGES`).
