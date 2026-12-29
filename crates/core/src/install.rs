@@ -986,7 +986,7 @@ impl Installer<'_> {
         for o in &own {
             bin.take(&game_dir, &o.path, o.skip)?;
         }
-        self.clear_generated(&game, mod_id, &files, &mut bin)?;
+        self.clear_generated(&game, mod_id, files.iter().map(|f| f.rel_path.as_str()), &mut bin)?;
         report.moved = bin.count;
         report.moved_to = bin.dir().map(|d| d.to_string_lossy().into_owned());
         self.forget(&m)?;
@@ -1051,9 +1051,9 @@ impl Installer<'_> {
 
     /// Take out files generated because of this mod (merged button files, the
     /// compiled script cache), which would otherwise stay in use.
-    fn clear_generated(&self, game: &GameRow, mod_id: i64, files: &[ModFile], bin: &mut Bin) -> Result<()> {
+    pub(crate) fn clear_generated<'a>(&self, game: &GameRow, mod_id: i64, files: impl IntoIterator<Item = &'a str>, bin: &mut Bin) -> Result<()> {
         let game_dir = PathBuf::from(&game.path);
-        let mine = Generator::in_files(files.iter().map(|f| f.rel_path.as_str()));
+        let mine = Generator::in_files(files);
         if mine.is_empty() {
             return Ok(());
         }
@@ -1150,7 +1150,10 @@ impl Installer<'_> {
                     activity::record_path(Kind::Info, "Left in place: changed after install", &resolve_ci(Path::new(&game.path), rel));
                 }
                 let mut bin = Bin::new(&self.removed_root, &m.name);
-                if let Err(e) = self.db.mod_files(mod_id).and_then(|files| self.clear_generated(&game, mod_id, &files, &mut bin)) {
+                let cleared = self.db.mod_files(mod_id).and_then(|files| {
+                    self.clear_generated(&game, mod_id, files.iter().map(|f| f.rel_path.as_str()), &mut bin)
+                });
+                if let Err(e) = cleared {
                     log::warn!("could not clear files generated for {}: {e}", m.name);
                 }
                 activity::record(Kind::Info, format!("Disabled {} ({} files left in place)", m.name, kept.len()));

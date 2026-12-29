@@ -538,7 +538,9 @@ function renderUntracked() {
       el("button", { title: "Open the folder that holds it",
         onclick: (e) => busy(e.target, () => invoke("open_game_folder", { gameId: currentGame.id, path: u.files.includes(u.key) ? u.key.split("/").slice(0, -1).join("/") : u.key })) }, "Open folder"), " ",
       el("button", { title: "Record its files and keep a stored copy, so Enabled, Verify and Uninstall work on it. The game folder is not changed",
-        onclick: (e) => busy(e.target, () => adopt([u])) }, "Adopt")))));
+        onclick: (e) => busy(e.target, () => adopt([u])) }, "Adopt"), " ",
+      el("button", { class: "danger", title: "Move its files out of the game folder to the removed-files folder",
+        onclick: (e) => busy(e.target, () => uninstallUntracked(u)) }, "Uninstall")))));
 }
 
 const UNTRACKED_KIND = { archive: "Archive", redmod: "REDmod", cet: "CET", red4ext: "RED4ext plugin", redscript: "Redscript", tweak: "TweakXL" };
@@ -548,6 +550,20 @@ async function adopt(list) {
   try {
     const ids = await invoke("adopt_mods", { gameId: currentGame.id, keys: list.map((u) => u.key) });
     toast(`Adopted ${plural(ids.length, "mod")}`);
+  } finally {
+    await loadMods();
+  }
+}
+
+async function uninstallUntracked(u) {
+  const gameId = currentGame.id;
+  const ok = await dialog.ask(`Uninstall “${u.name}”? ${u.files.length === 1 ? "Its file is" : `Its ${u.files.length} files are`} moved out of the game folder to CPMX2077's removed-files folder.\n\n${u.key}\n\n`
+    + "Not installed by CPMX2077, so there is no archive or stored copy to reinstall it from: to get it back, move the files back or install it again.",
+  { title: "Uninstall mod", kind: "warning", okLabel: "Uninstall", cancelLabel: "Cancel" });
+  if (!ok) return;
+  try {
+    const report = await invoke("uninstall_untracked", { gameId, key: u.key });
+    toast(`Uninstalled ${u.name}\n${report.moved} file${report.moved === 1 ? "" : "s"} moved to ${report.moved_to}`);
   } finally {
     await loadMods();
   }

@@ -933,6 +933,18 @@ async fn adopt_mods(app: AppHandle, game_id: i64, keys: Vec<String>) -> Result<V
     .await
 }
 
+/// Move an untracked mod (by `Unit::key`) out of the game folder.
+#[tauri::command]
+async fn uninstall_untracked(app: AppHandle, game_id: i64, key: String) -> Result<UninstallReport> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().unwrap();
+        let game = db.game(game_id)?;
+        with_installer(&db, |i| cp2077mm_core::untracked::uninstall(i, &game, &key))
+    })
+    .await
+}
+
 /// Folder holding the stored copies of installed mods, for the explainer.
 #[tauri::command]
 fn stored_copies_dir() -> Result<String> {
@@ -1853,6 +1865,7 @@ fn main() {
             uninstall_mod,
             untracked_mods,
             adopt_mods,
+            uninstall_untracked,
             open_stored_copy,
             stored_copies_dir,
             removed_files_dir,
