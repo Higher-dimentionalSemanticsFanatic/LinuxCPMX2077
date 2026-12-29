@@ -125,7 +125,7 @@ function fmtSize(n) {
 // patch notes) and Get mods holds Modpacks, each a collapsible submenu in
 // the sidebar.
 let modsSub = "list";
-const MODS_TITLES = { list: "Installed mods", reshade: "ReShade", optiscaler: "OptiScaler FSR4.1.1 Lite", radio: "RadioEXT", ultraplus: "Ultra+ recommendations", patchnotes: "Patch-note check" };
+const MODS_TITLES = { list: "Installed mods", reshade: "ReShade", optiscaler: "OptiScaler FSR4.1.1 Lite", radio: "RadioEXT", ultraplus: "Ultra+ recommendations", patchnotes: "Patch-note cross-reference" };
 document.querySelectorAll("nav button[data-tab]").forEach((b) =>
   b.addEventListener("click", () => showTab(b.dataset.tab, b.dataset.sub)));
 const navOpen = loadPref("navOpen", { mods: true, nexus: true });
@@ -595,13 +595,13 @@ function modPageButton(m) {
 }
 
 // The game was patched since the mod went in: red when an update or the
-// patch-note check names the mod, plain otherwise.
+// patch-note cross-reference names the mod, plain otherwise.
 function staleBadge(m, up) {
   const age = patchAges.get(m.id);
   const flagged = up || (age && (age.patches_since.length || age.notes.length));
   return el("div", { class: `badge${flagged ? " bad" : ""}`,
     title: `Installed on build ${m.game_build_id}; the game is now build ${currentGame.install.build_id}. `
-      + (flagged ? "An update or the patch-note check names this mod." : "No update; last update after every installed game patch.") },
+      + (flagged ? "An update or the patch-note cross-reference names this mod." : "No update; last update after every installed game patch.") },
   "game updated since");
 }
 
