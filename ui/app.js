@@ -452,7 +452,23 @@ function sourceLabel(m) {
   if (m.source === "adopted") return "Adopted";
   const info = sourceInfos.find((s) => s.id === m.source);
   if (info) return m.source_ref ? `${info.label} ${m.source_ref}` : info.label;
-  return "Manual";
+  return "Local";
+}
+
+// Logos for the source tiles and source badges.
+const SOURCE_LOGOS = { nexus: "img/nexusmods.png", github: "img/github.svg", local: "img/local.svg" };
+
+// The logo next to sourceLabel(m), if that source has one.
+function sourceLogo(m) {
+  if (m.source === "optiscaler") return SOURCE_LOGOS.github;
+  if (sourceLabel(m) === "Local") return SOURCE_LOGOS.local;
+  return SOURCE_LOGOS[m.source] || null;
+}
+
+function sourceBadge(m) {
+  const logo = sourceLogo(m);
+  return el("span", { class: "badge source-badge" },
+    logo ? el("img", { src: logo, alt: "" }) : null, el("span", {}, sourceLabel(m)));
 }
 
 const SORT_KEYS = {
@@ -584,6 +600,7 @@ function modPageButton(m) {
   const nexus = m.source === "nexus" && m.nexus_mod_id;
   if (!nexus && !(m.source_ref && sourceInfos.some((s) => s.id === m.source))) return null;
   return el("button", {
+    class: "mod-page",
     title: "Open this mod's page in Get mods: description, files and requirements",
     onclick: (e) => busy(e.target, async () => {
       await selectSource(nexus ? "nexus" : m.source, false);
@@ -624,7 +641,7 @@ function modRow(m) {
         el("img", { class: "nx-src", src: "img/nexusmods.png", alt: "Nexus Mods category:" }), m.category)
       : null),
     el("td", {}, m.version || "—", up ? el("div", { class: "badge ok" }, `${up.to_stable ? "stable " : ""}${up.latest} available`) : null),
-    el("td", {}, el("span", { class: "badge" }, sourceLabel(m))),
+    el("td", {}, sourceBadge(m)),
     el("td", {}, m.file_count),
     el("td", { class: "date", title: m.installed_at ? `${fmtDbTime(m.installed_at)} (${m.installed_at} UTC)` : "" }, fmtDbDate(m.installed_at)),
     el("td", {}, m.game_version || "—",
@@ -954,14 +971,21 @@ function reportInstall(r, note) {
   toast(lines.join("\n"));
 }
 
-$("#install-file").addEventListener("click", (e) => busy(e.target, async () => {
+// Installed mods and Get mods › Local archive both install from disk.
+async function installFromArchive() {
   if (!currentGame) throw "Select a game first";
   const path = await dialog.open({ title: "Choose a mod archive", filters: [{ name: "Archives", extensions: ["zip", "7z", "rar"] }] });
   if (!path) return;
   const r = await invoke("install_archive", { gameId: currentGame.id, path, name: null, overwrite: $("#overwrite").checked });
   await handleOutcome(r);
   loadMods();
-}));
+}
+$("#install-file").addEventListener("click", (e) => busy(e.target, installFromArchive));
+$("#local-install").addEventListener("click", (e) => busy(e.target, installFromArchive));
+// One setting, shown in both places.
+for (const [box, other] of [["#overwrite", "#local-overwrite"], ["#local-overwrite", "#overwrite"]]) {
+  $(box).addEventListener("change", () => { $(other).checked = $(box).checked; });
+}
 
 // ---- compatibility ------------------------------------------------------
 const FRAMEWORK_NAMES = { cet: "CET", red4ext: "RED4ext", redscript: "redscript", archivexl: "ArchiveXL", tweakxl: "TweakXL", codeware: "Codeware", redmod: "REDmod" };
@@ -2445,9 +2469,17 @@ let sourceReq = 0;
 
 async function loadSources() {
   sourceInfos = await invoke("source_list");
+  const tile = (id, name, note, title = note) => el("button", { "data-source": id, role: "tab", title },
+    SOURCE_LOGOS[id] ? el("span", { class: "source-logo" }, el("img", { src: SOURCE_LOGOS[id], alt: "" })) : null,
+    el("span", { class: "source-text" },
+      el("span", { class: "source-name" }, name),
+      el("span", { class: "source-note" }, note)),
+    el("span", { class: "source-mark" }, "Selected"));
+  const notes = { github: "Frameworks and mods from releases" };
   $("#source-switch").replaceChildren(
-    el("button", { "data-source": "nexus", role: "tab" }, "Nexus Mods"),
-    ...sourceInfos.map((s) => el("button", { "data-source": s.id, role: "tab", title: s.description }, s.label)));
+    tile("nexus", "Nexus Mods", "Search and browse nexusmods.com"),
+    ...sourceInfos.map((s) => tile(s.id, s.label, notes[s.id] || s.description, s.description)),
+    tile("local", "Local archive", "A .zip, .7z or .rar on this computer"));
   document.querySelectorAll("#source-switch button").forEach((b) =>
     b.addEventListener("click", () => busy(null, () => selectSource(b.dataset.source))));
   const saved = loadPref("source", "nexus");
@@ -2456,10 +2488,17 @@ async function loadSources() {
 
 async function selectSource(id, load = true) {
   currentSource = id;
-  savePref("source", id);
-  document.querySelectorAll("#source-switch button").forEach((b) => b.classList.toggle("active", b.dataset.source === id));
+  // Not saved for the local archive: the next start opens on a list of mods.
+  if (id !== "local") savePref("source", id);
+  document.querySelectorAll("#source-switch button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.source === id);
+    b.setAttribute("aria-selected", String(b.dataset.source === id));
+  });
   $("#source-nexus").classList.toggle("hidden", id !== "nexus");
-  $("#source-other").classList.toggle("hidden", id === "nexus");
+  $("#source-other").classList.toggle("hidden", id === "nexus" || id === "local");
+  $("#source-local").classList.toggle("hidden", id !== "local");
+  renderSelectBar();
+  if (id === "local") return;
   if (id === "nexus") {
     if (load && nexusUser && !browse) await runBrowse(startList());
     return;
@@ -2693,7 +2732,7 @@ function toggleSelected(seed, card) {
 
 function renderSelectBar() {
   const n = selection.size;
-  $("#select-bar").classList.toggle("hidden", !selectMode && !n);
+  $("#select-bar").classList.toggle("hidden", !n && (!selectMode || currentSource === "local"));
   $("#select-count").textContent = n ? `${n} mod${n === 1 ? "" : "s"} selected` : "Click mods to select them";
   $("#select-note").textContent = n && !nexusUser?.is_premium && [...selection.values()].some((s) => s.kind === "nexus")
     ? "Nexus mods open one by one in the Nexus window." : "";
@@ -3331,7 +3370,7 @@ function renderDownloads() {
       el("td", {}, newest.version || "—", " ", newest.channel === "stable" ? null : channelBadge(newest.channel),
         channels.length > 1 ? el("div", { class: "muted small" }, channels.join(", ")) : null),
       el("td", {}, [...new Set(entries.map((e) => e.game_version).filter(Boolean))].join(", ") || "—"),
-      el("td", {}, el("span", { class: "badge" }, sourceLabel({ ...newest, source: newest.source || "nexus" }))),
+      el("td", {}, sourceBadge({ ...newest, source: newest.source || "nexus" })),
       el("td", {}, fmtSize(entries.reduce((n, e) => n + e.size, 0))),
       dateCell(entries.map((e) => e.downloaded_at).sort().pop()),
       dateCell(installedEntry && installedFor(installedEntry).installed_at),
@@ -3378,7 +3417,7 @@ function downloadRow(d, depth) {
     el("td", {}, d.version || "—", " ", channelBadge(d.channel),
       up ? el("div", { class: "badge ok" }, `${up.latest} available`) : null),
     el("td", {}, d.game_version || "—"),
-    el("td", {}, depth ? null : el("span", { class: "badge" }, sourceLabel({ ...d, source: d.source || "nexus" }))),
+    el("td", {}, depth ? null : sourceBadge({ ...d, source: d.source || "nexus" })),
     el("td", {}, fmtSize(d.size)),
     dateCell(d.downloaded_at),
     dateCell(m?.installed_at),

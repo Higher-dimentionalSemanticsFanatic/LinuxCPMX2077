@@ -23,7 +23,7 @@ function canvasSource(m) {
   if (m.source === "reshade") return "reshade.me";
   if (m.source === "optiscaler") return "GitHub";
   if (m.source === "radioext") return "Radio station";
-  return sourceInfos.find((s) => s.id === m.source)?.label || "Manual";
+  return sourceInfos.find((s) => s.id === m.source)?.label || "Local";
 }
 
 // The tag's own color, else a palette color by its place in the tag list.

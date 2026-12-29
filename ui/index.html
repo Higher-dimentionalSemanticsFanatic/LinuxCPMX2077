@@ -247,10 +247,9 @@
     <section id="tab-nexus" class="tab">
       <header>
         <h2>Get mods</h2>
-        <div id="source-switch" class="segmented" role="tablist" aria-label="Where to get mods from">
-          <button data-source="nexus" class="active" role="tab">Nexus Mods</button>
-        </div>
       </header>
+      <h3 id="source-label" class="source-label">Mod source</h3>
+      <div id="source-switch" class="source-picker" role="tablist" aria-labelledby="source-label"></div>
       <div id="source-nexus">
       <div id="nexus-login" class="card">
         <h3>Connect with an API key</h3>
@@ -369,6 +368,15 @@
           </div>
         </div>
         <div id="source-result" class="hidden"></div>
+      </div>
+      <div id="source-local" class="hidden">
+        <div class="card">
+          <p class="muted">Installs a mod archive that is already on this computer (.zip, .7z or .rar) into the selected game. Installed mods lists it with the source <i>Local</i>.</p>
+          <div class="row">
+            <button id="local-install" class="primary">Install from archive…</button>
+            <label class="check"><input type="checkbox" id="local-overwrite"> Allow overwriting other mods</label>
+          </div>
+        </div>
       </div>
       <div id="select-bar" class="card row hidden">
         <span id="select-count"></span>

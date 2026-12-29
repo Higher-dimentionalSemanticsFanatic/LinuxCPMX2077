@@ -84,7 +84,7 @@ Most mods need some of the frameworks, so install them first.
 
 Click **Install missing frameworks** under the Frameworks list in the Game
 panel (or in the First setup checklist). The same button is in **Get mods**
-with the source at the top right switched to **GitHub**.
+with the **GitHub** tile selected under **Mod source**.
 
 Each one is downloaded from its official GitHub release, checked against the
 SHA-256 digest GitHub publishes, and installed in the right order (for
@@ -165,8 +165,9 @@ versions of the main mod.
 If the mod ships a FOMOD installer, a wizard opens and asks which options you
 want, the same way it would on Windows.
 
-You can also install an archive you already have: **Installed mods →
-Install from archive…** and pick a `.zip`, `.7z` or `.rar`.
+You can also install an archive you already have: **Get mods → Local archive →
+Install from archive…** (or the button of the same name in **Installed mods**)
+and pick a `.zip`, `.7z` or `.rar`.
 
 ## 7. Get several mods at once
 
