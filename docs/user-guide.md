@@ -109,6 +109,9 @@ it), the left and right arrow keys also resize it.
   button and, after a fix, **Undo**. Every fix asks for confirmation first,
   and the app offers fixes on its own after you install a mod that needs one
   (after a download queue, once the whole queue has finished).
+  A fix or **Undo** that has to wait for Steam or the game to quit says so
+  under or on its button. The app checks again when you return to its window,
+  and every few seconds while something is blocked, so no restart is needed.
   - *Visual C++ runtime* → **Install vcrun2022** (protontricks, Flatpak
     protontricks, or winetricks with the game's own Proton). If protontricks
     crashes with a Python error, the next of these that is installed runs
@@ -1769,8 +1772,9 @@ version, a Proton build with the Wine Wayland driver, or the launch
 options). No *HDR* item means no connected display lists HDR10 in its EDID.
 
 **Set launch options says Steam is running.** Steam overwrites its settings
-while it runs. Quit Steam completely and click the button again. The same
-applies to the REDmod switch.
+while it runs. Quit Steam completely (Steam › Exit; closing its window leaves
+it running); the note goes away within a few seconds, then click the button
+again. The same applies to the REDmod switch.
 
 **The REDprelauncher window opens before the game.** Steam's launch options
 lack `--launcher-skip`. Click **Set launch options** (Steam closed), or flip

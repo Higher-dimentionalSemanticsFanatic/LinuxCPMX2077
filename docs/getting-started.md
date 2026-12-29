@@ -131,10 +131,11 @@ each with a button that fixes it and, once fixed, an **Undo** button:
 | **Folder names** (*Merge folders*) | Merges mod folders that exist under two spellings, such as `Mods` and `mods`. |
 | **HDR** (*Set HDR launch options*) | Only listed when a connected display supports HDR10. Lists what HDR needs (Wayland session, desktop HDR enabled, Mesa 25.1+ or NVIDIA 595+, GE-Proton 10+ or gamescope) and adds `PROTON_ENABLE_WAYLAND=1 DXVK_HDR=1` (or a `gamescope --hdr-enabled --force-grab-cursor` wrapper, which keeps the mouse captured) to the launch options. When both work, **Set HDR with gamescope** picks gamescope instead, and **Use Wayland instead** / **Use gamescope instead** switch later. Marked as a problem while the desktop runs the display in HDR; with desktop HDR off it shows as fine. **Close Steam first**. |
 
-Accept the fixes. If Steam is open, the launch options fix waits; close
-Steam, then click **Set launch options** in the Game panel. **Copy** next to
-it copies the launch option if you would rather paste it into Steam
-yourself.
+Accept the fixes. If Steam is open, the launch options fix waits; quit
+Steam (Steam › Exit), and the "Steam is running" note goes away within a few
+seconds, no restart needed. Then click **Set launch options** in the Game
+panel. **Copy** next to it copies the launch option if you would rather paste
+it into Steam yourself.
 
 ## 6. Install your first mod
 
