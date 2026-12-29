@@ -1496,6 +1496,9 @@ Every archive you downloaded, grouped by mod with each version under it.
   **Downloaded** (date and time the archive was downloaded), **Installed**
   (when that archive was installed into the selected game; *—* when it isn't
   installed there) and how it was verified. Dates are in local time.
+- **Narrow windows**: the row buttons are stacked and long names wrap, so
+  **Install** and **Delete** stay on screen. Near the smallest window size the
+  game version, size and **Installed** columns are left out.
 - **Sorting**: click a column header to sort by it; click again to reverse.
   Newest download first is the default. Dates and size start newest or
   largest first. A folder sorts by its newest version, its latest date or
