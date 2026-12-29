@@ -68,6 +68,21 @@ function upscalerRow(s) {
       : el("span", { class: "muted" }, "none in bin/x64")));
 }
 
+// FSR 4 settings checked in bin/x64/OptiScaler.ini (installs with AMD's DLL).
+function iniRow(s) {
+  if (!s.installed || !(s.installed.version || "").includes("+ FSR")) return null;
+  const c = s.ini_changes || [];
+  return el("tr", {}, el("td", {}, "OptiScaler.ini"), el("td", {},
+    c.length ? [el("span", { class: "badge bad" }, "FSR 4 not set"), " ", el("span", { class: "small" }, c.join(", ")), " ",
+      el("button", { title: "Write these values into bin/x64/OptiScaler.ini and its staged copy; the recorded hash is updated so Verify stays clean",
+        onclick: (e) => busy(e.target, async () => {
+          const done = await invoke("optiscaler_fix_ini", { gameId: currentGame.id });
+          toast(done.length ? `OptiScaler.ini: set ${done.map((x) => x.split(" ")[0]).join(", ")}` : "OptiScaler.ini: nothing to change");
+          loadOptiScaler();
+        }) }, "Fix OptiScaler.ini")]
+      : el("span", { class: "badge ok" }, "FSR 4, INT8 model")));
+}
+
 async function fsr4Choose(variant) {
   try {
     if (variant === "lossy") {
@@ -147,6 +162,7 @@ function renderOptiScaler(s, o) {
       el("tr", {}, el("td", {}, "Loaded as"), el("td", {}, `bin/x64/${i.proxy || "?"}`, " ",
         el("span", { class: `badge ${i.enabled ? "ok" : "bad"}` }, i.enabled ? "enabled" : "disabled"))),
       upscalerRow(s),
+      iniRow(s),
       el("tr", {}, el("td", {}, "Archive SHA-256"), el("td", { class: "mono small" }, i.archive_sha256)))) : null,
     !free ? el("p", { class: "small" }, `No DLL name free: ${s.proxy_choice.Err}.`) : null,
     s.unmanaged ? el("p", { class: "small" }, "OptiScaler.ini is in bin/x64 from a copy installed outside CPMX2077. Remove that copy first; the install refuses to overwrite files it doesn't track.") : null,
@@ -154,7 +170,7 @@ function renderOptiScaler(s, o) {
       el("label", { title: "The system DLL name OptiScaler loads as. The OptiScaler wiki lists dxgi.dll and wininet.dll for Cyberpunk 2077; ReShade usually has dxgi.dll." },
         "Load as ", el("select", { onchange: (e) => { optiProxy = e.target.value; } },
           ...names.map((n) => el("option", { value: n, selected: n === optiProxy ? "" : null }, n))))),
-    el("label", { class: "row small", title: "From AMD's FidelityFX SDK 2.3.0 on GitHub (pinned commit); checked against its git blob id and version 4.1.1.2740. Replaces the upscaler DLL in OptiScaler's archive, and sets OptiScaler.ini to start on FSR 4 (Dx12Upscaler=ffx, UpscalerIndex=0)." },
+    el("label", { class: "row small", title: "From AMD's FidelityFX SDK 2.3.0 on GitHub (pinned commit); checked against its git blob id and version 4.1.1.2740. Replaces the upscaler DLL in OptiScaler's archive, and sets OptiScaler.ini to start on FSR 4 with the INT8 model (Dx12Upscaler=fsr31, UpscalerIndex=0, Fsr4ForceEnableInt8=1 in OptiScaler 0.9.5; the key names are read from the ini the release ships)." },
       el("input", { type: "checkbox", checked: optiFsr ? "" : null, onchange: (e) => { optiFsr = e.target.checked; } }),
       el("span", {}, "Use AMD's FSR 4.1.1 upscaler DLL (4.1.1.2740, needed for the shader overrides) and start on FSR 4")),
     el("p", { id: "optiscaler-progress", class: "muted small" }, optiProgress),

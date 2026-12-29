@@ -729,16 +729,29 @@ can ban for it.
   version 4.1.1.2740 in its version information, or nothing is installed.
   It replaces the upscaler DLL in OptiScaler's archive. The shader overrides
   below need exactly this file. The same box sets `OptiScaler.ini` to start
-  on FSR 4 (`Dx12Upscaler=ffx` under `[Upscalers]`, `UpscalerIndex=0` under
-  `[FSR]`): left on `auto`, OptiScaler picks XeSS or FSR 3 on cards it
-  doesn't count as FSR 4 capable, RX 7000 included.
+  on FSR 4 with the INT8 model: in OptiScaler 0.9.5 that is
+  `Dx12Upscaler=fsr31` under `[Upscalers]`, and `UpscalerIndex=0` and
+  `Fsr4ForceEnableInt8=1` under `[FSR]`. The key names and values are read
+  from the comments in the `OptiScaler.ini` the release ships (later
+  OptiScaler builds call the upscaler `ffx` and the model key `Fsr4Model`).
+  Left on `auto`, OptiScaler picks XeSS or FSR 3 on cards it doesn't count
+  as FSR 4 capable, RX 7000 included, and can pick the FP8 model on RX 7000
+  under Proton, which OptiScaler's issue tracker reports crashing on level
+  load. On an RX 9000 card, set the model to FP8 in OptiScaler's overlay.
 - OptiScaler is one mod row (source *GitHub optiscaler/OptiScaler*), so
   **Disable**, **Uninstall** and **Verify** work as for any mod.
   **Check for updates** reads the newest stable release; **Update to …**
   replaces the installed copy.
 - The table shows the version, the DLL name, and *Upscaler DLL*: the
   version of `bin/x64/amd_fidelityfx_upscaler_dx12.dll` read from the file,
-  marked *AMD 4.1.1.2740* or *not 4.1.1.2740*.
+  marked *AMD 4.1.1.2740* or *not 4.1.1.2740*. For an install with AMD's
+  DLL, *OptiScaler.ini* shows *FSR 4, INT8 model* when the file holds the
+  values above, or *FSR 4 not set* with the values that differ and a
+  **Fix OptiScaler.ini** button. The button writes them into the file and
+  its staged copy and updates the recorded hash, so **Verify** stays clean.
+  Installs from before 2026-12-29 wrote `Dx12Upscaler=ffx`, which
+  OptiScaler 0.9.5 does not accept (its overlay then shows XeSS); the
+  button repairs that.
 - On Linux, while Steam's launch options lack OptiScaler's DLL override, the
   *Steam launch options* item from the Game panel shows here with its
   **Set launch options** button.

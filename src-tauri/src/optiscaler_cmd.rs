@@ -93,6 +93,19 @@ pub async fn optiscaler_install(app: AppHandle, game_id: i64, proxy: Option<Stri
     .await
 }
 
+/// Set the FSR 4 settings OptiScaler.ini is missing (see
+/// `optiscaler::fix_ini`); returns what changed.
+#[tauri::command]
+pub async fn optiscaler_fix_ini(app: AppHandle, game_id: i64) -> Result<Vec<String>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let db = state.db.lock().unwrap();
+        let game = db.game(game_id)?;
+        with_installer(&db, |i| optiscaler::fix_ini(i, &game))
+    })
+    .await
+}
+
 #[derive(Serialize)]
 pub struct Overrides {
     /// What is downloaded, if anything.

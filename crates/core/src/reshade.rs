@@ -744,7 +744,7 @@ pub struct Preset {
 const MAX_PRESET: u64 = 1 << 20;
 
 /// `PresetPath` from `ReShade.ini`'s `[GENERAL]` section.
-fn ini_value(ini: &str, section: &str, key: &str) -> Option<String> {
+pub(crate) fn ini_value(ini: &str, section: &str, key: &str) -> Option<String> {
     let mut cur = String::new();
     for line in ini.lines() {
         let t = line.trim();

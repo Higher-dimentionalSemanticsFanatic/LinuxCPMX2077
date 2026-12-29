@@ -221,15 +221,120 @@ pub fn download_amd_dll(gh: &github::Client, dest_dir: &Path) -> Result<PathBuf>
     Ok(path)
 }
 
-/// `OptiScaler.ini` settings that make it start on FSR 4 (OptiScaler's
-/// sample ini): the FFX upscaler for DirectX 12, with the FSR 4 backend.
-/// On `auto` it picks DLSS or FSR 4 only on GPUs it considers capable and
-/// XeSS otherwise, and the FSR 3 backend on anything but RDNA4.
-pub const FSR4_INI: &[(&str, &str, &str)] = &[("Upscalers", "Dx12Upscaler", "ffx"), ("FSR", "UpscalerIndex", "0")];
+/// The comment lines right above `key` in `[section]` of `ini`, joined, or
+/// `None` when the key isn't there. OptiScaler documents each key's accepted
+/// values in that comment, and the names changed between releases.
+fn key_comment(ini: &str, section: &str, key: &str) -> Option<String> {
+    let mut cur = String::new();
+    let mut comment: Vec<&str> = Vec::new();
+    for line in ini.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            cur = t[1..t.len() - 1].to_string();
+            comment.clear();
+        } else if let Some(c) = t.strip_prefix(';') {
+            comment.push(c);
+        } else if cur.eq_ignore_ascii_case(section) && t.split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key)) {
+            return Some(comment.join(" "));
+        } else {
+            comment.clear();
+        }
+    }
+    None
+}
 
-/// `ini` with [`FSR4_INI`] set; everything else stays.
+/// The number a comment such as `0 = FP8 | 1 = INT8` or
+/// `0 = Disabled, 1 = Force INT8` gives the plain INT8 model.
+fn int8_index(comment: &str) -> Option<String> {
+    comment.split(['|', ',', ';']).find_map(|part| {
+        let (n, what) = part.trim().split_once('=')?;
+        let n = n.trim();
+        (n.parse::<u8>().is_ok() && matches!(what.trim(), "INT8" | "Force INT8")).then(|| n.to_string())
+    })
+}
+
+/// `OptiScaler.ini` settings that make it start on FSR 4 with the INT8
+/// model, in the spelling of the `ini` OptiScaler shipped:
+/// - `[Upscalers] Dx12Upscaler`: `fsr31` up to 0.9.5 ("also for FSR4");
+///   later builds call it `ffx`. On `auto` OptiScaler picks DLSS or FSR 4
+///   only on GPUs it counts as capable, XeSS otherwise. An unknown name is
+///   not FSR 4 (0.9.5 shows it as XeSS).
+/// - `[FSR] UpscalerIndex=0`: the FSR 4 backend; `auto` is FSR 3 on
+///   anything but RDNA4.
+/// - INT8 model (`Fsr4ForceEnableInt8` up to 0.9.5, `Fsr4Model` later):
+///   the model AMD's 4.1.1.2740 shader overrides are built for on RX 7000
+///   and RX 6000. On `auto` OptiScaler can pick FP8 on RX 7000 under
+///   Proton, which RDNA3 has no hardware for (OptiScaler issue 1059: a
+///   7900 XTX crashing on level load until INT8 was forced).
+pub fn fsr4_settings(ini: &str) -> Vec<(&'static str, &'static str, String)> {
+    let dx12 = match key_comment(ini, "Upscalers", "Dx12Upscaler") {
+        Some(c) if c.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_').any(|w| w == "ffx") => "ffx",
+        _ => "fsr31",
+    };
+    let mut out = vec![("Upscalers", "Dx12Upscaler", dx12.to_string()), ("FSR", "UpscalerIndex", "0".to_string())];
+    match key_comment(ini, "FSR", "Fsr4Model") {
+        Some(c) => out.push(("FSR", "Fsr4Model", int8_index(&c).unwrap_or_else(|| "1".into()))),
+        None => {
+            let c = key_comment(ini, "FSR", "Fsr4ForceEnableInt8").unwrap_or_default();
+            out.push(("FSR", "Fsr4ForceEnableInt8", int8_index(&c).unwrap_or_else(|| "1".into())));
+        }
+    }
+    out
+}
+
+/// `ini` with [`fsr4_settings`] set; everything else stays.
 pub fn fsr4_ini(ini: &str) -> String {
-    FSR4_INI.iter().fold(ini.to_string(), |acc, (section, key, value)| crate::reshade::set_ini_value(&acc, section, key, value))
+    fsr4_settings(ini).iter().fold(ini.to_string(), |acc, (section, key, value)| crate::reshade::set_ini_value(&acc, section, key, value))
+}
+
+/// The [`fsr4_settings`] the installed `ini` doesn't have yet, as
+/// `key=value (now old)`.
+pub fn fsr4_ini_changes(ini: &str) -> Vec<String> {
+    fsr4_settings(ini)
+        .into_iter()
+        .filter_map(|(section, key, value)| {
+            let now = crate::reshade::ini_value(ini, section, key);
+            (now.as_deref() != Some(value.as_str())).then(|| format!("{key}={value} (now {})", now.as_deref().unwrap_or("not set")))
+        })
+        .collect()
+}
+
+/// OptiScaler installed by CPMX2077 with AMD's DLL: its version reads
+/// `<tag> + FSR 4.1.1.2740`.
+fn with_amd_dll(m: &ModRow) -> bool {
+    m.version.as_deref().is_some_and(|v| v.ends_with(&format!("+ FSR {FSR_VERSION}")))
+}
+
+/// Set [`fsr4_settings`] in the installed `OptiScaler.ini` (game folder and
+/// staged copy) and record its new hash, so Verify stays clean. For installs
+/// from before the setting names were read from the ini (they wrote
+/// `Dx12Upscaler=ffx`, which OptiScaler 0.9.5 doesn't know).
+pub fn fix_ini(inst: &Installer, game: &GameRow) -> Result<Vec<String>> {
+    let m = installed_mod(inst.db, game.id)?.ok_or_else(|| Error::Other("OptiScaler is not installed".into()))?;
+    let ini_rel = format!("{BIN}/{INI}");
+    let f = inst
+        .db
+        .mod_files(m.id)?
+        .into_iter()
+        .find(|f| f.rel_path.eq_ignore_ascii_case(&ini_rel))
+        .ok_or_else(|| Error::Other(format!("{ini_rel} is not a file of the OptiScaler mod")))?;
+    let path = bin_file(Path::new(&game.path), INI);
+    let ini = String::from_utf8_lossy(&std::fs::read(&path)?).into_owned();
+    let changes = fsr4_ini_changes(&ini);
+    if changes.is_empty() {
+        return Ok(changes);
+    }
+    let new = fsr4_ini(&ini);
+    let tmp = path.with_extension("ini.cpmx-tmp");
+    std::fs::write(&tmp, &new)?;
+    std::fs::rename(&tmp, &path)?;
+    let staged = inst.staging_root.join(m.id.to_string()).join(&f.staged_path);
+    if staged.is_file() {
+        std::fs::write(&staged, &new)?;
+    }
+    inst.db.add_mod_file(&crate::db::ModFile { sha256: crate::hash::sha256_file(&path)?, size: new.len() as i64, ..f })?;
+    activity::record_path(Kind::Copy, format!("Set {} in {INI}", changes.join(", ")), &path);
+    Ok(changes)
 }
 
 /// Install (or update) OptiScaler from its release `archive` as `proxy` (or
@@ -328,6 +433,9 @@ pub struct Status {
     pub upscaler: Option<DllVersion>,
     /// That DLL is AMD's 4.1.1.2740, the one the shader overrides match.
     pub upscaler_matches: bool,
+    /// For an install with AMD's DLL: FSR 4 settings `OptiScaler.ini` is
+    /// missing ([`fsr4_ini_changes`]); [`fix_ini`] sets them.
+    pub ini_changes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -358,7 +466,14 @@ pub fn status(db: &Db, game: &GameRow) -> Result<Status> {
     });
     let upscaler = std::fs::read(bin_file(game_dir, UPSCALER_DLL)).ok().and_then(|b| dll_version(&b));
     let upscaler_matches = upscaler.as_ref().and_then(|u| u.version.as_deref()) == Some(FSR_VERSION);
-    Ok(Status { installed, unmanaged, proxy_choice, upscaler, upscaler_matches })
+    let ini_changes = match installed_mod(db, game.id)? {
+        Some(m) if with_amd_dll(&m) => match std::fs::read(bin_file(game_dir, INI)) {
+            Ok(b) => fsr4_ini_changes(&String::from_utf8_lossy(&b)),
+            Err(_) => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    Ok(Status { installed, unmanaged, proxy_choice, upscaler, upscaler_matches, ini_changes })
 }
 
 // ---- FSR 4.1.1 shader overrides ----------------------------------------------
@@ -618,13 +733,50 @@ mod tests {
         assert_eq!(installed_proxy(gdir), None);
     }
 
+    /// The `Dx12Upscaler` and INT8 keys of OptiScaler 0.9.5's ini, as shipped.
+    const INI_095: &str = "[Upscalers]\r\n; Select Upscaler for Dx12 games\r\n; xess, fsr21, fsr22, fsr31 (also for FSR4), dlss - Default (auto) is xess\r\nDx12Upscaler=auto\r\n\r\n[FSR]\r\n; Selects upscaler backend for FSR3.X/4\r\n; 0 = FSR 4.0.2 | 1 = FSR 3.1.5 | 2 = FSR 2.3.4 \r\nUpscalerIndex=auto\r\n\r\n; Enables INT8 model for all GPUs\r\n; 0 = Disabled, 1 = Force INT8, 2 = Force INT8 RDNA2, 3 = Force INT8 Lite\r\n; 0 - 3 - Default (auto) is 3 for AMD APUs, 0 for others\r\nFsr4ForceEnableInt8=auto\r\n";
+    /// The same keys in OptiScaler's development branch (after 0.9.5).
+    const INI_NEXT: &str = "[Upscalers]\n; Select Upscaler for Dx12 games\n; xess, fsr21, fsr22, ffx (FSR 2.3; 3.1; 4.x), dlss\nDx12Upscaler=auto\n\n[FSR]\nUpscalerIndex=auto\n\n; Select FSR 4 model, can be changed in the menu while the game runs\n; 0 = FP8 | 1 = INT8 | 2 = INT8 RDNA2 | 3 = INT8 Lite\n; From 0 to 3 - Default (auto) is the best one the GPU supports\nFsr4Model=auto\n";
+
     #[test]
     fn sets_fsr4_in_the_ini() {
-        let ini = "; c\r\n[Upscalers]\r\nDx11Upscaler=auto\r\nDx12Upscaler=auto\r\n\r\n[FSR]\r\nDebugView=auto\r\nUpscalerIndex=auto\r\n";
-        let out = fsr4_ini(ini);
-        assert!(out.contains("Dx12Upscaler=ffx\r\n") && out.contains("UpscalerIndex=0\r\n") && out.contains("Dx11Upscaler=auto"), "{out}");
+        let out = fsr4_ini(INI_095);
+        assert!(out.contains("Dx12Upscaler=fsr31\r\n") && out.contains("UpscalerIndex=0\r\n") && out.contains("Fsr4ForceEnableInt8=1\r\n"), "{out}");
+        assert!(!out.contains("ffx\r\n") && !out.contains("Fsr4Model"), "{out}");
+        let next = fsr4_ini(INI_NEXT);
+        assert!(next.contains("Dx12Upscaler=ffx\n") && next.contains("UpscalerIndex=0\n") && next.contains("Fsr4Model=1\n"), "{next}");
+        assert!(!next.contains("Fsr4ForceEnableInt8"), "{next}");
+        // No ini in the archive: 0.9.5's names.
         let empty = fsr4_ini("");
-        assert!(empty.contains("[Upscalers]") && empty.contains("Dx12Upscaler=ffx") && empty.contains("[FSR]") && empty.contains("UpscalerIndex=0"), "{empty}");
+        assert!(empty.contains("[Upscalers]") && empty.contains("Dx12Upscaler=fsr31") && empty.contains("UpscalerIndex=0") && empty.contains("Fsr4ForceEnableInt8=1"), "{empty}");
+        assert_eq!(int8_index("0 = FP8 | 1 = INT8 | 2 = INT8 RDNA2"), Some("1".into()));
+        assert_eq!(int8_index(" 0 = Disabled, 1 = Force INT8, 2 = Force INT8 RDNA2"), Some("1".into()));
+        assert!(fsr4_ini_changes(&out).is_empty());
+        assert_eq!(fsr4_ini_changes(INI_095).len(), 3);
+    }
+
+    #[test]
+    fn fixes_an_ini_written_with_ffx() {
+        let (dir, db, game) = crate::reshade::tests::setup_game();
+        let inst = crate::reshade::tests::installer(&db, dir.path());
+        let gdir = Path::new(&game.path);
+        // What CPMX2077 wrote into 0.9.5's ini before: a name 0.9.5 doesn't know.
+        let old = INI_095.replace("Dx12Upscaler=auto", "Dx12Upscaler=ffx").replace("UpscalerIndex=auto", "UpscalerIndex=0");
+        let zip = opti_zip(dir.path(), "OptiScaler_0.9.5.zip", old.as_bytes());
+        install(&inst, &game, &zip, "v0.9.5", None, None).unwrap();
+        let m = installed_mod(&db, game.id).unwrap().unwrap();
+        let changes = fix_ini(&inst, &game).unwrap();
+        assert_eq!(changes, ["Dx12Upscaler=fsr31 (now ffx)", "Fsr4ForceEnableInt8=1 (now auto)"]);
+        let ini = std::fs::read_to_string(gdir.join("bin/x64/OptiScaler.ini")).unwrap();
+        assert!(ini.contains("Dx12Upscaler=fsr31\r\n") && ini.contains("Fsr4ForceEnableInt8=1\r\n"), "{ini}");
+        let v = inst.verify(m.id).unwrap();
+        assert!(v.modified.is_empty() && v.missing.is_empty(), "{v:?}");
+        // The staged copy matches, so disable and enable keep the fix.
+        inst.disable(m.id).unwrap();
+        inst.enable(m.id, false).unwrap();
+        let again = std::fs::read_to_string(gdir.join("bin/x64/OptiScaler.ini")).unwrap();
+        assert_eq!(again, ini);
+        assert!(fix_ini(&inst, &game).unwrap().is_empty());
     }
 
     #[test]

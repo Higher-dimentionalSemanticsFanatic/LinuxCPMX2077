@@ -1965,6 +1965,7 @@ fn main() {
             optiscaler_cmd::optiscaler_status,
             optiscaler_cmd::optiscaler_latest,
             optiscaler_cmd::optiscaler_install,
+            optiscaler_cmd::optiscaler_fix_ini,
             optiscaler_cmd::fsr4_overrides,
             optiscaler_cmd::fsr4_overrides_download,
             optiscaler_cmd::fsr4_overrides_choose,
