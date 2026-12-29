@@ -43,7 +43,7 @@ function tourSteps() {
         el("ul", {},
           el("li", {}, el("b", {}, "Installed mods"), ": enable, disable, update, verify, uninstall; profiles per game version. Sections: Overview, ReShade, OptiScaler FSR4.1.1 Lite, RadioEXT, Ultra+ recommendations, Patch-note cross-reference."),
           el("li", {}, el("b", {}, "Netrunner"), " (panel under Overview): setup problems, files, conflicts, mod interaction, crashes and logs, launch options, WolvenKit."),
-          el("li", {}, el("b", {}, "Get mods"), ": Nexus Mods and GitHub. Section Modpacks: Nexus collections, tags, mod list import and export."),
+          el("li", {}, el("b", {}, "Get mods"), ": Nexus Mods, GitHub and local archives. Section Modpacks: Nexus collections, tags, mod list import and export."),
           el("li", {}, el("b", {}, "Downloads"), ": downloaded archives per mod and version; reinstall or switch."),
           el("li", {}, el("b", {}, "Settings"), ": game installs, download location, nxm:// links, terminal.")),
         "▾ next to a tab shows or hides its sections.",
