@@ -204,7 +204,8 @@ Screenshots show sample data, with file locations blurred.
   hand or by another manager) are listed under Installed mods, grouped per
   archive or folder, and included in the compatibility check, graph and
   load-order wins/losses. **Adopt** starts tracking them in place, so they
-  can be switched off, verified and uninstalled.
+  can be switched off, verified and uninstalled. **Uninstall** removes one
+  without adopting it, moving its files to a removed-files folder.
 - **Mod profiles**: named lists of enabled mods, filed under each game
   version. Applying one enables its mods and disables every other installed
   mod in the same game folder; mods updated since still match. The current

@@ -7,7 +7,8 @@
 //! They are scanned in place for the compatibility report and the File map's
 //! wins/loses, and can be adopted: their files are copied into a stored copy
 //! and recorded like an installed mod, so Enabled, Verify and Uninstall work
-//! on them. Adopting changes nothing in the game folder.
+//! on them. Adopting changes nothing in the game folder. They can also be
+//! uninstalled without adopting them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -18,8 +19,9 @@ use serde::Serialize;
 
 use crate::activity::{self, Kind as ActivityKind};
 use crate::analysis::{Touch, scan_mod};
+use crate::cleanup::Bin;
 use crate::db::{Db, GameRow, ModFile, NewMod};
-use crate::install::{Installer, resolve_ci};
+use crate::install::{Installer, UninstallReport, resolve_ci};
 use crate::{Error, Result, hash};
 
 /// Source of mods adopted from the game folder.
@@ -138,13 +140,15 @@ pub fn scan(db: &Db, game: &GameRow) -> Result<Vec<Unit>> {
 
 /// `scan` against a set of tracked (lowercased) paths. A folder unit that
 /// holds any tracked file belongs to that mod (its other files are ones the
-/// mod wrote at runtime), so it is left out.
+/// mod wrote at runtime), so it is left out, also while the mod is disabled
+/// and its own files are out of the folder.
 pub fn scan_dir(game_dir: &Path, tracked: &HashSet<String>) -> Vec<Unit> {
     let is_tracked = |p: &String| tracked.contains(&p.to_lowercase());
+    let tracked_folders: HashSet<&str> = tracked.iter().flat_map(|p| p.match_indices('/').map(|(i, _)| &p[..i])).collect();
     let mut units = Vec::new();
     let mut push = |kind: UnitKind, key: String, name: String, files: Vec<String>| {
         let files: Vec<String> = files.into_iter().filter(|f| !ignored(f)).collect();
-        if files.is_empty() || files.iter().any(is_tracked) {
+        if files.is_empty() || files.iter().any(is_tracked) || tracked_folders.contains(key.to_lowercase().as_str()) {
             return;
         }
         let (size, modified) = stats(game_dir, &files);
@@ -250,14 +254,19 @@ pub fn report_name(u: &Unit) -> String {
 // ---------------------------------------------------------------------------
 // Adopting
 
+/// The untracked unit `key`, from a fresh scan.
+fn find(db: &Db, game: &GameRow, key: &str) -> Result<Unit> {
+    scan(db, game)?
+        .into_iter()
+        .find(|u| u.key == key)
+        .ok_or_else(|| Error::Other(format!("{key} is not an untracked mod in this game")))
+}
+
 /// Start tracking the untracked unit `key` as a mod: copy its files into a
 /// stored copy and record their hashes. The game folder is not changed.
 pub fn adopt(inst: &Installer, game: &GameRow, key: &str) -> Result<i64> {
     let game_dir = PathBuf::from(&game.path);
-    let unit = scan(inst.db, game)?
-        .into_iter()
-        .find(|u| u.key == key)
-        .ok_or_else(|| Error::Other(format!("{key} is not an untracked mod in this game")))?;
+    let unit = find(inst.db, game, key)?;
     let meta = NewMod {
         name: unit.name.clone(),
         source: SOURCE.into(),
@@ -296,6 +305,34 @@ pub fn adopt(inst: &Installer, game: &GameRow, key: &str) -> Result<i64> {
         log::warn!("indexing adopted mod {mod_id} failed: {e}");
     }
     Ok(mod_id)
+}
+
+// ---------------------------------------------------------------------------
+// Uninstalling
+
+/// Take the untracked unit `key` out of the game folder. CPMX2077 holds no
+/// copy of it, so nothing is deleted: its files go to the removed-files
+/// folder, along with anything generated because of it.
+pub fn uninstall(inst: &Installer, game: &GameRow, key: &str) -> Result<UninstallReport> {
+    let game_dir = PathBuf::from(&game.path);
+    let unit = find(inst.db, game, key)?;
+    let mut bin = Bin::new(&inst.removed_root, &unit.name);
+    // A folder goes as a whole, its logs and .disabled files included.
+    if resolve_ci(&game_dir, &unit.key).is_dir() {
+        bin.take(&game_dir, &unit.key, None)?;
+    } else {
+        for f in &unit.files {
+            bin.take(&game_dir, f, None)?;
+        }
+    }
+    // `Bin::take` leaves alone what a symlinked folder leads out of the game.
+    if let Some(f) = unit.files.iter().find(|f| resolve_ci(&game_dir, f).symlink_metadata().is_ok()) {
+        return Err(Error::Other(format!("{f} was not moved: it is reached through a link that leads outside the game folder")));
+    }
+    // 0 is no mod's id, so every installed mod counts as another owner.
+    inst.clear_generated(game, 0, unit.files.iter().map(String::as_str), &mut bin)?;
+    activity::record(ActivityKind::Info, format!("Uninstalled {} (untracked)", unit.name));
+    Ok(UninstallReport { moved: bin.count, moved_to: bin.dir().map(|d| d.to_string_lossy().into_owned()), left: Vec::new() })
 }
 
 #[cfg(test)]
@@ -408,6 +445,97 @@ mod tests {
         assert!(!data.path().join(format!("staging/{id}")).exists());
 
         assert!(adopt(&inst, &game, "../outside").is_err());
+    }
+
+    fn game_row(db: &Db, path: &Path) -> GameRow {
+        let gi = crate::game::GameInstall {
+            path: path.to_path_buf(),
+            store: crate::game::Store::Manual,
+            proton_prefix: None,
+            build_id: None,
+            exe_file_version: None,
+            exe_product_version: None,
+            frameworks: vec![],
+            launch_options: None,
+            warnings: vec![],
+        };
+        db.game(db.upsert_game(&gi).unwrap()).unwrap()
+    }
+
+    fn installer<'a>(db: &'a Db, data: &Path) -> Installer<'a> {
+        Installer { db, staging_root: data.join("staging"), backups_root: data.join("backups"), removed_root: data.join("removed"), limits: Limits::default() }
+    }
+
+    #[test]
+    fn uninstall_moves_the_unit_out_without_adopting_it() {
+        let g = game_tree();
+        let r = g.path();
+        write(r, "r6/cache/modded/final.redscripts", "x");
+        let data = tempfile::tempdir().unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let game = game_row(&db, r);
+        let inst = installer(&db, data.path());
+
+        // A folder goes whole, logs included; its root stays usable.
+        let cet = "bin/x64/plugins/cyber_engine_tweaks/mods/Menu";
+        let report = uninstall(&inst, &game, cet).unwrap();
+        assert_eq!(report.moved, 3);
+        assert!(!r.join(cet).exists());
+        let moved_to = PathBuf::from(report.moved_to.unwrap());
+        assert!(moved_to.starts_with(data.path().join("removed")));
+        assert!(moved_to.join(cet).join("init.lua").is_file());
+        assert!(moved_to.join(cet).join("Menu.log").is_file());
+        assert!(r.join("r6/cache/modded").is_dir());
+
+        // An archive takes its .xl with it and nothing else.
+        assert_eq!(uninstall(&inst, &game, "archive/pc/mod/Alpha.archive").unwrap().moved, 2);
+        assert!(!r.join("archive/pc/mod/Alpha.archive").exists());
+        assert!(!r.join("archive/pc/mod/Alpha.archive.xl").exists());
+        assert!(r.join("archive/pc/mod/beta.archive").is_file());
+
+        // A REDmod mod takes the compiled script cache too.
+        assert_eq!(uninstall(&inst, &game, "mods/Red").unwrap().moved, 2);
+        assert!(!r.join("r6/cache/modded").exists());
+
+        assert!(db.mods(game.id).unwrap().is_empty());
+        let left: Vec<String> = scan(&db, &game).unwrap().into_iter().map(|u| u.key).collect();
+        assert!(!left.iter().any(|k| k.ends_with("/Menu") || k.ends_with("Alpha.archive") || k == "mods/Red"), "{left:?}");
+        assert!(uninstall(&inst, &game, "../outside").is_err());
+        assert!(uninstall(&inst, &game, cet).is_err());
+    }
+
+    #[test]
+    fn a_disabled_mods_settings_are_not_an_untracked_mod() {
+        let g = game_tree();
+        let data = tempfile::tempdir().unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let game = game_row(&db, g.path());
+        let inst = installer(&db, data.path());
+        let cet = "bin/x64/plugins/cyber_engine_tweaks/mods/Menu";
+        let id = adopt(&inst, &game, cet).unwrap();
+        write(g.path(), &format!("{cet}/settings.json"), "{}");
+        inst.disable(id).unwrap();
+
+        assert!(g.path().join(cet).join("settings.json").is_file());
+        assert!(!scan(&db, &game).unwrap().iter().any(|u| u.key == cet));
+        assert!(uninstall(&inst, &game, cet).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn uninstall_reports_files_behind_a_link_out_of_the_game() {
+        let g = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        write(elsewhere.path(), "a.archive", "x");
+        std::fs::create_dir_all(g.path().join("archive/pc")).unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), g.path().join("archive/pc/mod")).unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let game = game_row(&db, g.path());
+
+        let err = uninstall(&installer(&db, data.path()), &game, "archive/pc/mod/a.archive").unwrap_err();
+        assert!(err.to_string().contains("was not moved"), "{err}");
+        assert!(elsewhere.path().join("a.archive").is_file());
     }
 
     #[test]

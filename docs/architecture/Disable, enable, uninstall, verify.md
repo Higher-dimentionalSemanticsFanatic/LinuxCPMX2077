@@ -88,8 +88,9 @@ the ones being removed.
 `<name>.archive.xl`, leftover `.xl` files alone, and one per entry under
 `mods/`, CET `mods/`, `red4ext/plugins/` (minus ArchiveXL, TweakXL,
 Codeware), `r6/scripts/`, `r6/tweaks/`. `.log` and `.disabled` files are
-ignored; a folder unit holding any tracked file is skipped (it is a tracked
-mod's runtime files). Symlinks are not followed.
+ignored; a folder unit holding any tracked path is skipped (it is a tracked
+mod's runtime files), whether or not that file is on disk, so a disabled
+mod's settings are not listed. Symlinks are not followed.
 
 `untracked::adopt` (command `adopt_mods`) re-scans, finds the unit by key,
 inserts a `mods` row with source `adopted` and `archive_name` = the unit's
@@ -98,6 +99,13 @@ in `mod_files` and dates `installed_at` by the newest file. Nothing is
 deployed and no backups are made, since the files are already in place.
 From then on Disable / Enable / Uninstall / Verify above apply unchanged.
 On failure the row and staging folder are removed.
+
+`untracked::uninstall` (command `uninstall_untracked`) removes a unit
+without adopting it. There is no stored copy, so nothing is deleted:
+`cleanup::Bin` moves a folder unit as a whole (logs and `.disabled` files
+too), or a file unit's files, to `removed-files/<date> <name>/`, then
+`clear_generated` runs as for a tracked mod. A file still in place
+afterwards (reached through a link out of the game folder) is an error.
 
 Unadopted units still feed the analysis: `analysis::untracked_indexes`
 scans them in place (archive scans cached by path, size and mtime) and adds

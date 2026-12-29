@@ -313,7 +313,7 @@ TweakXL and Codeware are frameworks and are listed in the Game panel
 instead), and one entry in `r6/scripts` or `r6/tweaks`. Log files and
 `.disabled` files are left out. A folder that holds a file of an installed
 mod belongs to that mod (files it wrote itself, such as settings) and is
-not listed.
+not listed, also while that mod is switched off.
 
 | Column / control | What it does |
 |---|---|
@@ -322,6 +322,7 @@ not listed.
 | **Open folder** | Opens the folder that holds it. |
 | **Adopt** | Records its files and their SHA-256 hashes and stores a copy, the same as an install. It then appears in the list above with the source *Adopted*, and **Enabled**, **Verify** and **Uninstall** work on it. Nothing in the game folder changes. Uninstalling an adopted mod deletes its files: there is no archive to reinstall it from. |
 | **Adopt all** | Adopts every mod in the section after one confirmation listing them. |
+| **Uninstall** | Removes the mod without adopting it, after a confirmation. Its files (for a mod folder, everything in it) are moved to CPMX2077's removed-files folder, along with files generated for it, such as the compiled script cache for a REDmod mod. Nothing is deleted, but CPMX2077 has no archive or stored copy to reinstall it from: move the files back or install it again. |
 
 These mods are included in [Conflicts](#conflicts), the
 [Mod interaction](#mod-interaction) graph and the File map's **wins N / loses M** counts with

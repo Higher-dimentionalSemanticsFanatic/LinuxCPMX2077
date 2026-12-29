@@ -76,7 +76,8 @@ CPMX2077** below the mod list. They are already included in the
 compatibility check. Click **Adopt** (or **Adopt all**) to let CPMX2077
 track them, so you can switch them off with **Enabled**, verify and
 uninstall them like mods it installed. Adopting doesn't change the game
-folder.
+folder. To remove one instead, click its **Uninstall**: its files are moved
+to CPMX2077's removed-files folder.
 
 ## 3. Install the core frameworks
 
