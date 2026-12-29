@@ -161,7 +161,7 @@ Screenshots show sample data, with file locations blurred.
   section under Installed mods lists what the Ultra+ team's page recommends next to
   it and what conflicts with it, marks what you have, and queues the missing
   ones. Installed conflicts also show as known problems in Netrunner.
-- **Patch-note check**: a section under Installed mods lists each mod's last
+- **Patch-note cross-reference**: a section under Installed mods lists each mod's last
   update (Nexus page or newest release) against the official patch notes
   (built in, 1.04 to 2.51): which game patches came out since, warnings for
   script mods older than Update 2.0's rework and outdated core frameworks,
