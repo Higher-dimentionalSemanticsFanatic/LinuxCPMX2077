@@ -719,6 +719,12 @@ async fn setup_checks(app: AppHandle, game_id: i64) -> Result<Vec<Check>> {
     blocking(move || with_setup(&app, game_id, |ctx| Ok(linux_setup::checks(ctx)))).await
 }
 
+/// Whether Steam or the game is running, for buttons blocked while they are.
+#[tauri::command]
+async fn running_state() -> Result<linux_setup::Running> {
+    blocking(|| Ok(linux_setup::running())).await
+}
+
 #[tauri::command]
 async fn setup_fix(app: AppHandle, game_id: i64, id: String) -> Result<String> {
     blocking(move || {
@@ -1819,6 +1825,7 @@ fn main() {
             detect_games,
             add_game_path,
             setup_checks,
+            running_state,
             setup_fix,
             setup_undo,
             redmod_state,

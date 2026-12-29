@@ -306,6 +306,7 @@ function renderRedmod() {
 // Problems that need something changed outside the mod files are fixed by
 // the app after one confirmation, and each fix can be undone.
 let setupChecks = [];
+let setupRunning = null; // { steam, game } from just before those checks
 let setupSeen = null; // problem ids already shown for this game, this session
 let setupGameId = null;
 
@@ -325,10 +326,10 @@ function renderWarnings() {
 function setupItem(c) {
   const ok = c.state === "ok";
   const buttons = [];
-  if (c.fix) buttons.push(el("button", { class: "primary", title: c.fix.blocked || "", onclick: (e) => runSetup(e.target, c, c.fix, "setup_fix") }, c.fix.label));
-  if (c.alt) buttons.push(el("button", { title: c.alt.blocked || "", onclick: (e) => runSetup(e.target, c, c.alt, "setup_fix", c.alt_id) }, c.alt.label));
+  if (c.fix) buttons.push(el("button", { class: "primary", title: c.fix.blocked || "", onclick: (e) => runSetup(e.target, c, "fix", "setup_fix") }, c.fix.label));
+  if (c.alt) buttons.push(el("button", { title: c.alt.blocked || "", onclick: (e) => runSetup(e.target, c, "alt", "setup_fix", c.alt_id) }, c.alt.label));
   if (c.copy) buttons.push(copyLaunchOption(c.copy, c.copy_note));
-  if (c.undo) buttons.push(el("button", { onclick: (e) => runSetup(e.target, c, c.undo, "setup_undo") }, c.undo.label));
+  if (c.undo) buttons.push(el("button", { onclick: (e) => runSetup(e.target, c, "undo", "setup_undo") }, c.undo.label));
   return el("li", { class: ok ? "ok" : "" },
     el("b", {}, ok ? `✓ ${c.title}` : c.title), " ",
     ok && !c.undo ? null : c.detail,
@@ -336,8 +337,17 @@ function setupItem(c) {
     buttons.length ? el("div", { class: "row" }, ...buttons) : null);
 }
 
-async function runSetup(button, c, action, command, id = c.id) {
-  if (action.blocked) return toast(action.blocked, true);
+// `kind`: which of the check's actions ("fix", "alt" or "undo").
+async function runSetup(button, c, kind, command, id = c.id) {
+  if (c[kind].blocked) {
+    // As old as the last check: Steam or the game may have closed since.
+    const now = await busy(button, () => invoke("setup_checks", { gameId: currentGame.id }));
+    if (!now) return;
+    c = now.find((x) => x.id === c.id);
+    if (!c?.[kind]) return loadSetup();
+    if (c[kind].blocked) return toast(c[kind].blocked, true);
+  }
+  const action = c[kind];
   const go = await dialog.ask(action.confirm, { title: c.title, kind: "warning" });
   if (!go) return;
   await busy(button, async () => {
@@ -348,15 +358,28 @@ async function runSetup(button, c, action, command, id = c.id) {
   await loadSetup();
 }
 
-async function loadSetup(offer = false) {
-  if (!currentGame) return;
+const openProblems = (checks) => checks.filter((c) => c.state === "problem" && c.fix && c.id !== "input-loader-stale");
+
+// Re-read the checks and redraw what shows them.
+async function readSetup() {
+  if (!currentGame) return null;
   const id = currentGame.id;
+  // Asked first: a change during the checks then shows as a difference later.
+  const running = await invoke("running_state");
   const checks = await invoke("setup_checks", { gameId: id });
-  if (currentGame?.id !== id) return;
+  if (currentGame?.id !== id) return null;
+  setupRunning = running;
   setupChecks = checks;
   renderWarnings();
   window.loadLaunchExplain?.(); // a fix may have changed the launch options
-  const problems = checks.filter((c) => c.state === "problem" && c.fix && c.id !== "input-loader-stale");
+  return checks;
+}
+
+async function loadSetup(offer = false) {
+  const id = currentGame?.id;
+  const checks = await readSetup();
+  if (!checks) return;
+  const problems = openProblems(checks);
   if (setupGameId !== id || !setupSeen) {
     setupGameId = id;
     setupSeen = new Set(problems.map((c) => c.id));
@@ -367,6 +390,34 @@ async function loadSetup(offer = false) {
   if (offer && fresh.length && queueBusy()) return;
   fresh.forEach((c) => setupSeen.add(c.id));
   if (offer && fresh.length) await offerSetup(fresh);
+}
+
+// Steam and the game block some buttons while they run, and quitting either
+// sends the app no signal: compare on return to the window, and every few
+// seconds while something shown is blocked. `readSetup`, not `loadSetup`, so
+// a fix not yet offered after an install is still offered.
+let rechecking = false;
+async function recheckRunning() {
+  if (rechecking || !currentGame || !setupRunning || document.hidden) return;
+  rechecking = true;
+  try {
+    const now = await invoke("running_state");
+    if (now.steam === setupRunning.steam && now.game === setupRunning.game) return;
+    if (await readSetup()) await loadRedmod();
+  } finally {
+    rechecking = false;
+  }
+}
+window.addEventListener("focus", () => recheckRunning().catch(() => {}));
+setInterval(() => {
+  if (setupChecks.some((c) => c.fix?.blocked || c.alt?.blocked || c.undo?.blocked)) recheckRunning().catch(() => {});
+}, 3000);
+
+// The checklist's Fix now. Re-read first: a block shown may be out of date.
+async function fixNow() {
+  const open = openProblems(await invoke("setup_checks", { gameId: currentGame.id }));
+  if (!open.length) return loadSetup();
+  await offerSetup(open);
 }
 
 // After a mod goes in, set up what it needs in one go.
@@ -410,7 +461,7 @@ function renderChecklist() {
   const box = $("#setup-checklist");
   if (!currentGame) { box.classList.add("hidden"); return; }
   const fw = coreMissing();
-  const setupOpen = setupChecks.filter((c) => c.state === "problem" && c.fix && c.id !== "input-loader-stale");
+  const setupOpen = openProblems(setupChecks);
   const steps = [
     { done: !fw.length, title: "Core frameworks",
       detail: fw.length ? `Missing: ${fw.map((f) => f.name).join(", ")}. Most mods require some of them.` : "CET, RED4ext, redscript, ArchiveXL, TweakXL and Codeware are in the game folder.",
@@ -418,7 +469,7 @@ function renderChecklist() {
   ];
   if (!/Windows/i.test(navigator.userAgent)) steps.push({ done: !setupOpen.length, title: "Linux setup",
     detail: setupOpen.length ? `Open: ${setupOpen.map((c) => c.title).join(", ")}. Close Steam before Set launch options.` : "No open fixes for the installed frameworks.",
-    button: setupOpen.length ? el("button", { onclick: (e) => busy(e.target, () => offerSetup(setupOpen)) }, "Fix now") : null });
+    button: setupOpen.length ? el("button", { onclick: (e) => busy(e.target, fixNow) }, "Fix now") : null });
   steps.push({ done: !!nexusUser, title: "Nexus account",
     detail: nexusUser ? `Connected: ${nexusUser.name} (${nexusUser.is_premium ? "Premium" : "Free"}).` : "Required to download from Nexus. API key from nexusmods.com › Site preferences › API Keys.",
     button: nexusUser ? null : el("button", { onclick: () => { showTab("nexus"); selectSource("nexus").catch(() => {}); } }, "Connect in Get mods") });

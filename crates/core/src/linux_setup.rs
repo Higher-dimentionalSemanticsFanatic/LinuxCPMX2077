@@ -121,9 +121,32 @@ pub struct Probe {
     pub controllers: Vec<Controller>,
 }
 
+/// Which of the programs that block a fix are running right now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Running {
+    pub steam: bool,
+    pub game: bool,
+}
+
+/// Read from the process list alone: cheap enough for the window to ask again
+/// while a button is blocked, unlike a full [`Probe`].
+pub fn running() -> Running {
+    let mut r = running_in(&processes());
+    r.steam |= crate::winsys::process_running("steam.exe");
+    r
+}
+
+/// `procs` is `(comm, cmdline)` per process.
+fn running_in(procs: &[(String, String)]) -> Running {
+    Running {
+        steam: procs.iter().any(|(comm, _)| comm == "steam"),
+        game: procs.iter().any(|(_, cmd)| cmd.to_ascii_lowercase().contains("cyberpunk2077.exe")),
+    }
+}
+
 impl Probe {
     pub fn system() -> Self {
-        let procs = processes();
+        let running = running();
         let flatpak = user_command("flatpak")
             .args(["info", PROTONTRICKS_FLATPAK])
             .stdout(Stdio::null())
@@ -134,8 +157,8 @@ impl Probe {
             .map(Tricks::Protontricks)
             .or_else(|| flatpak.then_some(Tricks::ProtontricksFlatpak));
         Probe {
-            steam_running: procs.iter().any(|(comm, _)| comm == "steam") || crate::winsys::process_running("steam.exe"),
-            game_running: procs.iter().any(|(_, cmd)| cmd.to_ascii_lowercase().contains("cyberpunk2077.exe")),
+            steam_running: running.steam,
+            game_running: running.game,
             protontricks,
             protontricks_flatpak: flatpak,
             winetricks: which("winetricks"),
@@ -1991,6 +2014,15 @@ mod tests {
             launch_options: launch.map(String::from),
             warnings: vec![],
         }
+    }
+
+    #[test]
+    fn running_finds_steam_and_the_game_in_the_process_list() {
+        let p = |comm: &str, cmd: &str| (comm.to_string(), cmd.to_string());
+        // Steam's helpers can outlive it and don't write its settings.
+        assert_eq!(running_in(&[p("steamwebhelper", "./steamwebhelper")]), Running::default());
+        assert_eq!(running_in(&[p("steam", "/home/u/.steam/ubuntu12_32/steam")]), Running { steam: true, game: false });
+        assert_eq!(running_in(&[p("GameThread", r"Z:\games\bin\x64\Cyberpunk2077.exe")]), Running { steam: false, game: true });
     }
 
     #[test]
