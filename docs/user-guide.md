@@ -249,6 +249,11 @@ removes it; the same buttons stay in the Game panel and Get mods.
 | **Enabled** switch | The slider next to **Uninstall**. Off disables a mod without uninstalling it: its files are removed from the game folder, game files it replaced are restored, and the copy CPMX2077 stored at install stays in its storage folder (see **Open stored copy**). On puts the files back from that copy, no download needed. Files the mod changed after install (its own settings) stay in the game. Disabled mods are left out of compatibility and crash checks. Hover the **Enabled** heading for the difference to **Uninstall**. |
 | **Uninstall** | Removes the mod and its stored copy, restores what it replaced, and takes out what it left behind (see [What uninstall removes](#what-uninstall-removes)). The confirmation lists the enabled mods that need this one. The downloaded archive is not deleted: the confirmation names it, and **Install** on its row in [Downloads](#downloads) reinstalls the mod. |
 
+**Narrow windows**: below the default window size, long file names break,
+the buttons get smaller and the **Files** and **Installed** columns are left
+out; near the smallest window size **Source** is left out too. **Enabled**
+and **Uninstall** stay on screen. A wider window brings the columns back.
+
 **Enabled** vs **Uninstall**: switching **Enabled** off keeps the mod in the
 list with a stored copy, so it can come back without a download.
 **Uninstall** deletes the stored copy and removes the mod from the list; its
@@ -1496,6 +1501,9 @@ Every archive you downloaded, grouped by mod with each version under it.
   **Downloaded** (date and time the archive was downloaded), **Installed**
   (when that archive was installed into the selected game; *—* when it isn't
   installed there) and how it was verified. Dates are in local time.
+- **Narrow windows**: the row buttons are stacked and long names wrap, so
+  **Install** and **Delete** stay on screen. Near the smallest window size the
+  game version, size and **Installed** columns are left out.
 - **Sorting**: click a column header to sort by it; click again to reverse.
   Newest download first is the default. Dates and size start newest or
   largest first. A folder sorts by its newest version, its latest date or

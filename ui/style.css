@@ -267,6 +267,42 @@ th.enabled-col { cursor: help; }
   #mods-table .badge { white-space: normal; }
   #mods-table td.actions button { padding-left: 7px; padding-right: 7px; font-size: 12px; letter-spacing: .5px; }
 }
+/* Default window size: long file names break so the table stays inside its column. */
+@container (max-width: 900px) {
+  #mods-body tr[data-mod-id] td:nth-child(3) .mono { overflow-wrap: anywhere; min-width: 130px; }
+}
+/* Below the default window size: file names break, smaller buttons and headers, no Files or Installed columns.
+   Zero width, not removed, so the colspans of the requirement rows stay right. */
+@container (max-width: 840px) {
+  #mods-table th { font-size: 11px; letter-spacing: 0; }
+  #mods-table th.enabled-col { white-space: normal; }
+  #mods-table td.actions button { padding-left: 6px; padding-right: 6px; font-size: 11px; letter-spacing: 0; }
+  #mods-table .badge { font-size: 11px; }
+  #mods-body tr[data-mod-id] td:nth-child(3) .mono { overflow-wrap: anywhere; min-width: 100px; }
+  #mods-table thead th:is(:nth-child(7), :nth-child(8)),
+  #mods-body tr[data-mod-id] td:is(:nth-child(7), :nth-child(8)) { width: 0; padding: 0; font-size: 0; }
+  #mods-table thead th:nth-child(8)::after { content: none; }
+}
+/* Not installed by CPMX2077 in a narrow column: long words break and its two buttons stack. */
+#untracked { container-type: inline-size; }
+@container (max-width: 840px) {
+  #untracked th, #untracked td { padding-left: 4px; padding-right: 4px; }
+  #untracked th { font-size: 11px; letter-spacing: 0; }
+  #untracked td:nth-child(1) { overflow-wrap: anywhere; min-width: 90px; }
+  #untracked td.mono { min-width: 110px; }
+  #untracked td.date { white-space: normal; }
+  #untracked td.actions { width: 1%; white-space: normal; }
+  #untracked td.actions button { display: block; width: 100%; margin: 2px 0; padding-left: 6px; padding-right: 6px; font-size: 11px; letter-spacing: 0; }
+}
+/* Near the smallest window: no Source column either. */
+@container (max-width: 660px) {
+  #mods-table th, #mods-table td { padding-left: 3px; padding-right: 3px; }
+  #mods-body select.tag-add { max-width: 82px; }
+  #mods-table thead th:nth-child(6),
+  #mods-body tr[data-mod-id] td:nth-child(6) { width: 0; padding: 0; font-size: 0; }
+  #mods-table thead th:nth-child(6)::after { content: none; }
+  #mods-body tr[data-mod-id] td:nth-child(6) > * { display: none; }
+}
 .help-mark { display: inline-block; width: 14px; height: 14px; line-height: 14px; border: 1px solid currentColor;
   border-radius: 50%; font-size: 10px; text-align: center; opacity: .7; }
 th.pick-col { width: 1%; }
@@ -328,6 +364,32 @@ button.update { border-color: var(--cyan); color: var(--cyan); }
 .transfer.failed .progress-bar { opacity: .15; }
 .progress.row-progress { margin: 0; }
 #downloads-body td.date { white-space: nowrap; font-size: 12px; }
+/* Downloads in a narrow column: tighter cells and stacked buttons keep Install and Delete on screen. */
+#tab-downloads { container-type: inline-size; }
+/* A file name without spaces or hyphens breaks instead of widening the table. */
+#downloads-body .mono { overflow-wrap: anywhere; }
+#downloads-body td:nth-child(2) > div { min-width: 130px; }
+@container (max-width: 1250px) {
+  #tab-downloads th, #tab-downloads td { padding-left: 4px; padding-right: 4px; }
+  #tab-downloads th { font-size: 11px; letter-spacing: .5px; }
+  #tab-downloads td.date { white-space: normal; }
+  /* Long repository names break, down to this width. */
+  #downloads-body .source-badge { min-width: 100px; }
+  #downloads-body .source-badge span { overflow-wrap: anywhere; }
+  #downloads-body td:nth-child(9) .badge { white-space: normal; }
+  #tab-downloads td.actions { width: 1%; white-space: normal; }
+  #tab-downloads td.actions button { display: block; width: 100%; margin: 2px 0; padding-left: 7px; padding-right: 7px; font-size: 12px; letter-spacing: .5px; }
+}
+@container (max-width: 720px) {
+  #downloads-body td:nth-child(2) > div { min-width: 110px; }
+  #downloads-body .source-badge { min-width: 88px; }
+}
+/* Near the smallest window: no Game version, Size or Installed columns. Zero width, not removed, so the progress row's colspan stays right. */
+@container (max-width: 640px) {
+  #tab-downloads thead th:is(:nth-child(4), :nth-child(6), :nth-child(8)),
+  #downloads-body tr:not(.downloading) td:is(:nth-child(4), :nth-child(6), :nth-child(8)) { width: 0; padding: 0; font-size: 0; }
+  #tab-downloads thead th:is(:nth-child(4), :nth-child(6), :nth-child(8))::after { content: none; }
+}
 .queue-track { height: 4px; background: var(--panel-2); border-radius: 2px; margin-top: 10px; overflow: hidden; }
 #queue-bar { height: 100%; width: 0; background: var(--yellow); transition: width .3s; }
 #queue-items { list-style: none; margin: 10px 0 0; padding: 0; max-height: 240px; overflow-y: auto; }
